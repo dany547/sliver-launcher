@@ -328,7 +328,7 @@ class WallpaperSettingsUiTest {
         source = WallpaperSource.OPENVERSE,
     )
 
-    @Test fun advancedStoresTargetAndWifiShowsCreditAndOpensHttpsPage() {
+    @Test fun mainPageStoresTargetAndAdvancedShowsCreditAndOpensHttpsPage() {
         val fake = FakeWallpaperChanger(WallpaperState(credit = credit("https://example.org/alpine-lake")))
         sliver().wallpaperChanger = fake
         try {
@@ -340,12 +340,13 @@ class WallpaperSettingsUiTest {
                 openSettings()
                 openWallpaper()
                 compose.onNodeWithText("Alpine Lake · Ana Pop · CC BY 4.0").assertExists()
+                compose.onNodeWithText("Show image on").performClick()
+                compose.onNodeWithText("Both, same image").performClick()
+                compose.waitUntil(10_000) { stored()?.wallpaper?.target == WallpaperTarget.BOTH }
                 openAdvanced()
+                compose.onNodeWithText("Show image on").assertDoesNotExist()
                 compose.onNodeWithText("Ana Pop").assertExists()
                 compose.onNodeWithText("CC BY 4.0").assertExists()
-                compose.onNodeWithText("Apply to").performClick()
-                compose.onNodeWithText("Both").performClick()
-                compose.waitUntil(10_000) { stored()?.wallpaper?.target == WallpaperTarget.BOTH }
                 compose.onNodeWithText("Wi-Fi only").performClick()
                 compose.waitUntil(10_000) { stored()?.wallpaper?.wifiOnly == false }
                 compose.onNodeWithText("Open image page").performClick()

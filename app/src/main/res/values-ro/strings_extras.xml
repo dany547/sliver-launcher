@@ -1,4 +1,5 @@
 <resources>
+    <string name="weather_current_location">Locația curentă</string>
     <string name="weather_clear">Senin</string>
     <string name="weather_mainly_clear">Aproape senin</string>
     <string name="weather_partly_cloudy">Parțial noros</string>
@@ -24,6 +25,11 @@
     <string name="weather_thunderstorm">Furtună</string>
     <string name="weather_thunderstorm_hail">Furtună cu grindină</string>
     <string name="weather_a11y">%1$s, %2$s, maximă %3$s, minimă %4$s.</string>
+    <string name="forecast_open">Deschide prognoza pe 5 zile</string>
+    <string name="forecast_today">Azi</string>
+    <string name="forecast_updated">Actualizat la %1$s</string>
+    <string name="forecast_retry">Reîncearcă</string>
+    <string name="forecast_unavailable">Prognoza nu este disponibilă acum.</string>
     <plurals name="weather_degrees">
         <item quantity="one">%d grad</item>
         <item quantity="few">%d grade</item>

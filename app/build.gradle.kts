@@ -22,8 +22,8 @@ android {
         applicationId = "app.sliver.launcher"
         minSdk = 28
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.3.2"
+        versionCode = 11
+        versionName = "0.3.5"
     }
 
     androidResources {

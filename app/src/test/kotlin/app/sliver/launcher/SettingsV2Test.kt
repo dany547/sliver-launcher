@@ -1,15 +1,20 @@
 package app.sliver.launcher
 
+import android.Manifest
 import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.provider.Settings
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -45,6 +50,8 @@ import app.sliver.core.gesture.Gesture
 import app.sliver.core.gesture.Trigger
 import app.sliver.core.gesture.Zone
 import app.sliver.core.gesture.rebind
+import app.sliver.launcher.data.LocationStatus
+import app.sliver.launcher.data.PlaceLocator
 import app.sliver.launcher.data.WallpaperChanger
 import app.sliver.launcher.data.WallpaperCredit
 import app.sliver.launcher.data.WallpaperState
@@ -60,8 +67,12 @@ import app.sliver.launcher.ui.settings.moveStatTransform
 import app.sliver.launcher.ui.settings.statsToggleTransform
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -424,12 +435,219 @@ class SettingsV2UiTest {
                 compose.onNodeWithText("46.77, 23.59").assertDoesNotExist()
                 compose.onNodeWithText(place.name).performClick()
                 compose.waitUntil(10_000) {
-                    sliver().configStore.config.value?.weather?.place == place
+                    val weather = sliver().configStore.config.value?.weather
+                    weather?.place == place && weather.places == listOf(place) && !weather.auto
                 }
-                compose.awaitText("Remove city")
+                compose.onNodeWithText("Remove city").assertDoesNotExist()
+                compose.onNodeWithText("Locations").assertExists()
+                compose.onNodeWithText(place.name).assertIsSelected()
             }
         } finally {
             sliver().weatherRepository = WeatherRepository()
+        }
+    }
+
+    private class FakePlaceLocator(initial: LocationStatus = LocationStatus.IDLE) : PlaceLocator {
+        private val flow = MutableStateFlow(initial)
+        override val status: StateFlow<LocationStatus> = flow
+        var refreshCalls = 0
+        override suspend fun refresh(force: Boolean) { refreshCalls++ }
+    }
+
+    private val cluj = Place("Cluj-Napoca", 46.77, 23.59)
+    private val iasi = Place("Iasi", 47.16, 27.59)
+
+    private fun savedPlacesConfig(auto: Boolean = false) = LauncherConfig(
+        weather = WeatherConfig(place = cluj, places = listOf(cluj, iasi), auto = auto),
+    )
+
+    @Test fun automaticLocationToggleTurnsAutoOnAndOffAndKeepsThePlace() {
+        val permission = Manifest.permission.ACCESS_COARSE_LOCATION
+        shadowOf(sliver()).denyPermissions(permission)
+        val fake = FakePlaceLocator()
+        sliver().placeLocator = fake
+        sliver().weatherRepository = object : WeatherRepository() {
+            override suspend fun refresh(place: Place, force: Boolean) = Unit
+        }
+        startHome(savedPlacesConfig()).use { controller ->
+            openWeatherSearch()
+            val activity = controller.get()
+            val shadow = shadowOf(activity)
+            assertNull(shadow.lastRequestedPermission)
+            compose.onNodeWithText("Automatic location").assertExists()
+            compose.onNodeWithText("Approximate, only while Sliver is on screen").assertExists()
+            compose.onNodeWithText("Automatic location").performClick()
+            val request = checkNotNull(shadow.lastRequestedPermission)
+            assertEquals(listOf(permission), request.requestedPermissions.toList())
+            assertEquals(false, sliver().configStore.config.value?.weather?.auto)
+            assertEquals(0, fake.refreshCalls)
+
+            shadowOf(sliver()).grantPermissions(permission)
+            activity.onRequestPermissionsResult(request.requestCode, arrayOf(permission), intArrayOf(PackageManager.PERMISSION_GRANTED))
+            compose.waitUntil(10_000) { sliver().configStore.config.value?.weather?.auto == true }
+            compose.waitUntil(10_000) { fake.refreshCalls > 0 }
+            compose.onNodeWithText("Automatic location").performClick()
+            compose.waitUntil(10_000) {
+                val weather = sliver().configStore.config.value?.weather
+                weather?.auto == false && weather.place == cluj
+            }
+        }
+    }
+
+    @Test fun refusingAutomaticLocationShowsAppInfoWithoutRequestingAgainOnResume() {
+        val permission = Manifest.permission.ACCESS_COARSE_LOCATION
+        shadowOf(sliver()).denyPermissions(permission)
+        startHome().use { controller ->
+            openWeatherSearch()
+            val activity = controller.get()
+            val shadow = shadowOf(activity)
+            assertNull(shadow.lastRequestedPermission)
+            compose.onNodeWithText("Open App info").assertDoesNotExist()
+            compose.onNodeWithText("Automatic location").performClick()
+            val request = checkNotNull(shadow.lastRequestedPermission)
+            assertEquals(listOf(permission), request.requestedPermissions.toList())
+            activity.onRequestPermissionsResult(request.requestCode, arrayOf(permission), intArrayOf(PackageManager.PERMISSION_DENIED))
+            compose.awaitText("Location permission is needed for automatic location.")
+            compose.onNodeWithText("Open App info").assertIsDisplayed()
+            assertEquals(false, sliver().configStore.config.value?.weather?.auto)
+            assertSame(request, shadow.lastRequestedPermission)
+
+            controller.pause().stop().restart().start().resume().visible()
+            compose.awaitText("Location permission is needed for automatic location.")
+            compose.onNodeWithText("Open App info").assertIsDisplayed()
+            assertEquals(false, sliver().configStore.config.value?.weather?.auto)
+            assertSame(request, shadow.lastRequestedPermission)
+        }
+    }
+
+    @Test fun tappingASavedPlaceMakesItActiveWithoutReordering() {
+        startHome(savedPlacesConfig()).use {
+            openWeatherSearch()
+            compose.onNodeWithText("Locations").assertExists()
+            compose.onNodeWithText(cluj.name).assertIsSelected()
+            compose.onNodeWithText(iasi.name).assertIsNotSelected().performClick()
+            compose.waitUntil(10_000) {
+                val weather = sliver().configStore.config.value?.weather
+                weather?.place == iasi && weather.places == listOf(cluj, iasi) && !weather.auto
+            }
+            compose.onNodeWithText(iasi.name).assertIsSelected()
+            compose.onNodeWithText("Current city").assertExists()
+        }
+    }
+
+    @Test fun savedPlaceMovesDownAndUp() {
+        startHome(savedPlacesConfig()).use {
+            openWeatherSearch()
+            compose.onNodeWithContentDescription("Move Cluj-Napoca down").performClick()
+            compose.waitUntil(10_000) {
+                sliver().configStore.config.value?.weather?.places == listOf(iasi, cluj)
+            }
+            compose.onNodeWithContentDescription("Move Cluj-Napoca up").performClick()
+            compose.waitUntil(10_000) {
+                val weather = sliver().configStore.config.value?.weather
+                weather?.places == listOf(cluj, iasi) && weather.place == cluj
+            }
+        }
+    }
+
+    @Test fun deletingSavedPlacesEndsWithNoCity() {
+        startHome(savedPlacesConfig()).use {
+            openWeatherSearch()
+            compose.onNodeWithContentDescription("Delete Cluj-Napoca").performClick()
+            compose.waitUntil(10_000) {
+                val weather = sliver().configStore.config.value?.weather
+                weather?.places == listOf(iasi) && weather.place == iasi
+            }
+            compose.onNodeWithContentDescription("Delete Iasi").performClick()
+            compose.waitUntil(10_000) {
+                val weather = sliver().configStore.config.value?.weather
+                weather?.places?.isEmpty() == true && weather.place == null
+            }
+            compose.onNodeWithText(cluj.name).assertDoesNotExist()
+            compose.onNodeWithText(iasi.name).assertDoesNotExist()
+        }
+    }
+
+    @Test fun legacyActivePlaceNotInTheListCanStillBeRemoved() {
+        val config = LauncherConfig(weather = WeatherConfig(place = cluj))
+        startHome(config).use {
+            openWeatherSearch()
+            compose.onNodeWithText("Remove city").performClick()
+            compose.waitUntil(10_000) { sliver().configStore.config.value?.weather?.place == null }
+        }
+    }
+
+    private fun autoStatusConfig() = savedPlacesConfig(auto = true)
+
+    @Test fun automaticLocationWorkingStatusIsShown() {
+        val fake = FakePlaceLocator(LocationStatus.WORKING)
+        sliver().placeLocator = fake
+        try {
+            startHome(autoStatusConfig()).use {
+                openWeatherSearch()
+                compose.awaitText("Finding your location…")
+            }
+        } finally {
+            sliver().placeLocator = FakePlaceLocator()
+        }
+    }
+
+    @Test fun automaticLocationNoPermissionStatusOpensAppInfo() {
+        val fake = FakePlaceLocator(LocationStatus.NO_PERMISSION)
+        sliver().placeLocator = fake
+        try {
+            startHome(autoStatusConfig()).use { controller ->
+                openWeatherSearch()
+                compose.awaitText("Location permission is needed for automatic location.")
+                compose.onNodeWithText("Open App info").performClick()
+                val intent = shadowOf(controller.get()).nextStartedActivity
+                assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intent?.action)
+            }
+        } finally {
+            sliver().placeLocator = FakePlaceLocator()
+        }
+    }
+
+    @Test fun automaticLocationOffStatusIsShown() {
+        val fake = FakePlaceLocator(LocationStatus.LOCATION_OFF)
+        sliver().placeLocator = fake
+        try {
+            startHome(autoStatusConfig()).use {
+                openWeatherSearch()
+                compose.awaitText("Location is turned off. Turn it on to use automatic location.")
+            }
+        } finally {
+            sliver().placeLocator = FakePlaceLocator()
+        }
+    }
+
+    @Test fun automaticLocationUnavailableStatusIsShown() {
+        val fake = FakePlaceLocator(LocationStatus.UNAVAILABLE)
+        sliver().placeLocator = fake
+        try {
+            startHome(autoStatusConfig()).use {
+                openWeatherSearch()
+                compose.awaitText("Location is unavailable right now.")
+            }
+        } finally {
+            sliver().placeLocator = FakePlaceLocator()
+        }
+    }
+
+    @Test fun automaticLocationNoPermissionRowShowsWhileAutoIsOff() {
+        val fake = FakePlaceLocator(LocationStatus.NO_PERMISSION)
+        sliver().placeLocator = fake
+        try {
+            startHome(savedPlacesConfig(auto = false)).use { controller ->
+                openWeatherSearch()
+                compose.awaitText("Location permission is needed for automatic location.")
+                compose.onNodeWithText("Open App info").performClick()
+                val intent = shadowOf(controller.get()).nextStartedActivity
+                assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intent?.action)
+                assertEquals(false, sliver().configStore.config.value?.weather?.auto)
+            }
+        } finally {
+            sliver().placeLocator = FakePlaceLocator()
         }
     }
 }

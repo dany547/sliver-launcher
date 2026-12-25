@@ -81,12 +81,14 @@ class ConfigCodecTest {
         assertTrue(root.containsKey("bindings"))
         assertEquals("false", root["onboarded"]!!.jsonPrimitive.content)
         assertEquals(
-            setOf("visible", "place", "unit"),
+            setOf("visible", "place", "unit", "auto", "places"),
             root["weather"]!!.jsonObject.keys,
         )
         assertEquals("true", root["weather"]!!.jsonObject["visible"]!!.jsonPrimitive.content)
         assertEquals("null", root["weather"]!!.jsonObject["place"]!!.toString())
         assertEquals("CELSIUS", root["weather"]!!.jsonObject["unit"]!!.jsonPrimitive.content)
+        assertEquals("false", root["weather"]!!.jsonObject["auto"]!!.jsonPrimitive.content)
+        assertEquals("[]", root["weather"]!!.jsonObject["places"]!!.toString())
         assertEquals(
             setOf("mode", "count"),
             root["topRow"]!!.jsonObject.keys,
@@ -647,5 +649,145 @@ class ConfigCodecTest {
         assertNull(config.weather.place)
         assertEquals(ConfigLimits.TOP_ROW_COUNT_MAX, config.topRow.count)
         assertEquals(listOf(StatKind.BATTERY, StatKind.UPTIME), config.stats)
+    }
+
+    @Test fun encodeRoundTripsWeatherAutoAndPlaces() {
+        val places = listOf(
+            Place("Cluj-Napoca", 46.7667, 23.6),
+            Place("Iasi", 47.1585, 27.6014),
+        )
+        val config = LauncherConfig(
+            weather = WeatherConfig(
+                visible = false,
+                place = places[1],
+                unit = TemperatureUnit.FAHRENHEIT,
+                auto = true,
+                places = places,
+            ),
+        )
+        val encoded = ConfigCodec.encode(config)
+        assertTrue(encoded.contains("\"auto\":true"))
+        assertEquals(config, ConfigCodec.decode(encoded))
+    }
+
+    @Test fun decodeWeatherAutoFallsBackToFalseAndKeepsTheRest() {
+        val valid = ConfigCodec.decode(
+            """{"weather":{"visible":false,"unit":"FAHRENHEIT","auto":true}}""",
+        )!!
+        assertTrue(valid.weather.auto)
+        assertFalse(valid.weather.visible)
+        assertEquals(TemperatureUnit.FAHRENHEIT, valid.weather.unit)
+
+        for (bad in listOf("\"yes\"", "1", "null", "[]", "{}")) {
+            val config = ConfigCodec.decode(
+                """{"style":{"dynamicColor":true},"weather":{"auto":$bad,"visible":false}}""",
+            )!!
+            assertFalse(bad, config.weather.auto)
+            assertFalse(bad, config.weather.visible)
+            assertTrue(bad, config.style.dynamicColor)
+        }
+    }
+
+    @Test fun decodeWeatherPlacesDropsInvalidDeduplicatesAndCapsKeepingOrder() {
+        val first = Place("Cluj-Napoca", 46.7667, 23.6)
+        val second = Place("Iasi", 47.1585, 27.6014)
+        val extras = (1..10).map { Place("City $it", it.toDouble(), it.toDouble()) }
+        val json = """
+            {
+              "weather": {
+                "places": [
+                  {"name":"Cluj-Napoca","latitude":46.7667,"longitude":23.6},
+                  null,
+                  "Paris",
+                  {"name":"Bad","latitude":91.0,"longitude":2.0},
+                  {"name":"  cluj-napoca ","latitude":46.77,"longitude":23.61},
+                  {"name":"Iasi","latitude":47.1585,"longitude":27.6014,
+                   "country":"Romania","future":true},
+                  {"name":"IASI","latitude":47.16,"longitude":27.6},
+                  {"name":"City 1","latitude":1.0,"longitude":1.0},
+                  {"name":"City 2","latitude":2.0,"longitude":2.0},
+                  {"name":"City 3","latitude":3.0,"longitude":3.0},
+                  {"name":"City 4","latitude":4.0,"longitude":4.0},
+                  {"name":"City 5","latitude":5.0,"longitude":5.0},
+                  {"name":"City 6","latitude":6.0,"longitude":6.0},
+                  {"name":"City 7","latitude":7.0,"longitude":7.0}
+                ]
+              }
+            }
+        """.trimIndent()
+        val places = ConfigCodec.decode(json)!!.weather.places
+        assertEquals(
+            listOf(first, second) + extras.take(ConfigLimits.WEATHER_PLACES_MAX - 2),
+            places,
+        )
+        assertEquals(8, ConfigLimits.WEATHER_PLACES_MAX)
+    }
+
+    @Test fun decodeWeatherPlacesKeepsFarApartSameNamedPlaces() {
+        val json = """
+            {"weather":{"places":[
+              {"name":"Springfield","latitude":39.8,"longitude":-89.6},
+              {"name":"Springfield","latitude":37.2,"longitude":-93.3},
+              {"name":"Springfield","latitude":39.81,"longitude":-89.61}
+            ]}}
+        """.trimIndent()
+        assertEquals(
+            listOf(
+                Place("Springfield", 39.8, -89.6),
+                Place("Springfield", 37.2, -93.3),
+            ),
+            ConfigCodec.decode(json)!!.weather.places,
+        )
+    }
+
+    @Test fun decodeWeatherPlacesUpgradesMissingPlacesFromValidPlace() {
+        val place = Place("Iasi", 47.1585, 27.6014)
+        val upgraded = ConfigCodec.decode(
+            """
+                {
+                  "schemaVersion": 1,
+                  "weather": {
+                    "place": {"name":"Iasi","latitude":47.1585,"longitude":27.6014},
+                    "unit": "FAHRENHEIT"
+                  }
+                }
+            """.trimIndent(),
+        )!!
+        assertEquals(2, upgraded.schemaVersion)
+        assertEquals(place, upgraded.weather.place)
+        assertEquals(listOf(place), upgraded.weather.places)
+        assertFalse(upgraded.weather.auto)
+
+        val explicitEmpty = ConfigCodec.decode(
+            """{"weather":{"place":{"name":"Iasi","latitude":47.1585,"longitude":27.6014},"places":[]}}""",
+        )!!
+        assertEquals(place, explicitEmpty.weather.place)
+        assertTrue(explicitEmpty.weather.places.isEmpty())
+
+        val nullPlace = ConfigCodec.decode("""{"weather":{"place":null}}""")!!
+        assertNull(nullPlace.weather.place)
+        assertTrue(nullPlace.weather.places.isEmpty())
+
+        val invalidPlace = ConfigCodec.decode(
+            """{"weather":{"place":{"name":"","latitude":1.0,"longitude":2.0}}}""",
+        )!!
+        assertNull(invalidPlace.weather.place)
+        assertTrue(invalidPlace.weather.places.isEmpty())
+
+        val badShape = ConfigCodec.decode(
+            """{"weather":{"place":{"name":"Iasi","latitude":1.0,"longitude":2.0},"places":"x"}}""",
+        )!!
+        assertTrue(badShape.weather.places.isEmpty())
+    }
+
+    @Test fun normalizationSanitizesWeatherPlaces() {
+        val places = (1..10).map { Place("City $it", it.toDouble(), it.toDouble()) }
+        val config = LauncherConfig(
+            weather = WeatherConfig(
+                places = listOf(Place("Bad", Double.NaN, 0.0)) +
+                    listOf(places[0], Place(" city 1 ", 1.01, 1.0)) + places.drop(1),
+            ),
+        ).normalized()
+        assertEquals(places.take(ConfigLimits.WEATHER_PLACES_MAX), config.weather.places)
     }
 }

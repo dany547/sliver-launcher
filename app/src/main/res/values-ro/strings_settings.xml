@@ -29,6 +29,17 @@
     <string name="set_unit_celsius">Celsius</string>
     <string name="set_unit_fahrenheit">Fahrenheit</string>
     <string name="set_weather_attribution">Date meteo de la Open-Meteo.com</string>
+    <string name="set_auto_location">Locație automată</string>
+    <string name="set_auto_location_summary">Aproximativă, doar cât Sliver e pe ecran</string>
+    <string name="set_location_working">Caut locația ta…</string>
+    <string name="set_location_no_permission">Permisiunea de locație este necesară pentru locația automată.</string>
+    <string name="set_location_off">Locația este oprită. Pornește-o pentru a folosi locația automată.</string>
+    <string name="set_location_unavailable">Locația nu este disponibilă acum.</string>
+    <string name="set_locations">Locații</string>
+    <string name="set_current_city">Orașul curent</string>
+    <string name="set_delete_place">Șterge %1$s</string>
+    <string name="set_move_place_up">Mută %1$s în sus</string>
+    <string name="set_move_place_down">Mută %1$s în jos</string>
     <string name="set_device_stats">Statistici dispozitiv</string>
     <string name="set_stat_battery">Baterie</string>
     <string name="set_stat_memory">Memorie</string>

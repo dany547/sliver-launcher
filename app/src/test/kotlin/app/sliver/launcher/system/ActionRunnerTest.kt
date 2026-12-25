@@ -130,7 +130,8 @@ class ActionRunnerTest {
         assertFalse(Manifest.permission.RECEIVE_BOOT_COMPLETED in permissions)
         assertFalse(Manifest.permission.CAMERA in permissions)
         assertFalse(Manifest.permission.ACCESS_FINE_LOCATION in permissions)
-        assertFalse(Manifest.permission.ACCESS_COARSE_LOCATION in permissions)
+        assertFalse(Manifest.permission.ACCESS_BACKGROUND_LOCATION in permissions)
+        assertTrue(Manifest.permission.ACCESS_COARSE_LOCATION in permissions)
         assertFalse(Manifest.permission.QUERY_ALL_PACKAGES in permissions)
     }
 

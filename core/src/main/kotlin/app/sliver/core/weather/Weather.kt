@@ -8,6 +8,18 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
+
+data class ForecastDay(
+    val date: String,
+    val code: Int,
+    val high: Double,
+    val low: Double,
+)
 
 data class Weather(
     val temperature: Double,
@@ -15,7 +27,35 @@ data class Weather(
     val high: Double,
     val low: Double,
     val fetchedAt: Long,
+    val days: List<ForecastDay> = emptyList(),
+    val utcOffsetSeconds: Int = 0,
 )
+
+private val forecastDateFormat: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT)
+
+internal fun parseForecastDate(date: String): LocalDate? = try {
+    LocalDate.parse(date, forecastDateFormat)
+} catch (_: Exception) {
+    null
+}
+
+/** The calendar date at the place, given its UTC offset in seconds. */
+fun placeDate(now: Long, utcOffsetSeconds: Int): LocalDate =
+    Instant.ofEpochMilli(now)
+        .atOffset(ZoneOffset.ofTotalSeconds(utcOffsetSeconds.coerceIn(-64_800, 64_800)))
+        .toLocalDate()
+
+/** Days from today at the place onwards, at most five, skipping unusable dates. */
+fun Weather.upcomingDays(now: Long): List<ForecastDay> {
+    val today = placeDate(now, utcOffsetSeconds)
+    return days.asSequence()
+        .mapNotNull { day -> parseForecastDate(day.date)?.let { day to it } }
+        .filter { !it.second.isBefore(today) }
+        .map { it.first }
+        .take(5)
+        .toList()
+}
 
 object WeatherCodec {
     const val MAX_PLACES = 8
@@ -39,9 +79,34 @@ object WeatherCodec {
         val high = daily.firstNumber("temperature_2m_max") ?: return null
         val low = daily.firstNumber("temperature_2m_min") ?: return null
         if (!validTemperature(temperature) || !validTemperature(high) || !validTemperature(low)) return null
-        Weather(temperature, code, high, low, now)
+        val offset = (root["utc_offset_seconds"] as? JsonPrimitive)
+            ?.takeIf { !it.isString }?.intOrNull
+            ?.takeIf { it in -64_800..64_800 } ?: 0
+        Weather(temperature, code, high, low, now, forecastDays(daily), offset)
     } catch (_: Exception) {
         null
+    }
+
+    /** Each usable daily entry becomes a day; an invalid one is skipped, never fatal. */
+    private fun forecastDays(daily: JsonObject): List<ForecastDay> {
+        val times = daily["time"] as? JsonArray ?: return emptyList()
+        val maxes = daily["temperature_2m_max"] as? JsonArray ?: return emptyList()
+        val mins = daily["temperature_2m_min"] as? JsonArray ?: return emptyList()
+        val codes = daily["weather_code"] as? JsonArray
+        val count = minOf(times.size, maxes.size, mins.size, codes?.size ?: Int.MAX_VALUE)
+        val seen = mutableSetOf<String>()
+        return (0 until count).mapNotNull { index ->
+            val date = (times[index] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?.takeIf { parseForecastDate(it) != null } ?: return@mapNotNull null
+            if (!seen.add(date)) return@mapNotNull null
+            val dayHigh = (maxes[index] as? JsonPrimitive)?.takeIf { !it.isString }
+                ?.doubleOrNull?.takeIf { validTemperature(it) } ?: return@mapNotNull null
+            val dayLow = (mins[index] as? JsonPrimitive)?.takeIf { !it.isString }
+                ?.doubleOrNull?.takeIf { validTemperature(it) } ?: return@mapNotNull null
+            val dayCode = (codes?.get(index) as? JsonPrimitive)?.takeIf { !it.isString }
+                ?.intOrNull?.takeIf { it in weatherCodes } ?: return@mapNotNull null
+            ForecastDay(date, dayCode, dayHigh, dayLow)
+        }
     }
 
     fun places(json: String): List<Place> = try {
@@ -65,13 +130,21 @@ object WeatherCodec {
         emptyList()
     }
 
+    fun isValid(day: ForecastDay): Boolean =
+        parseForecastDate(day.date) != null &&
+            day.code in weatherCodes &&
+            validTemperature(day.high) &&
+            validTemperature(day.low)
+
     /** One validity check for a parsed or cached weather reading. */
     fun isValid(weather: Weather): Boolean =
         validTemperature(weather.temperature) &&
             validTemperature(weather.high) &&
             validTemperature(weather.low) &&
             weather.code in weatherCodes &&
-            weather.fetchedAt >= 0L
+            weather.fetchedAt >= 0L &&
+            weather.utcOffsetSeconds in -64_800..64_800 &&
+            weather.days.all { isValid(it) }
 
     private fun validTemperature(value: Double): Boolean =
         value.isFinite() && value in MIN_TEMPERATURE_C..MAX_TEMPERATURE_C

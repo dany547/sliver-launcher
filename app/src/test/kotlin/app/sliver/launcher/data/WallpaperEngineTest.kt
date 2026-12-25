@@ -69,10 +69,12 @@ class WallpaperEngineTest {
     private class Recorder {
         val calls = CopyOnWriteArrayList<Pair<Bitmap, WallpaperTarget>>()
         val threads = CopyOnWriteArrayList<Thread>()
+        val pixels = CopyOnWriteArrayList<Int>()
         val active = AtomicInteger()
         val maxActive = AtomicInteger()
         @Volatile var fail = false
         @Volatile var delayMs = 0L
+        @Volatile var beforeSet: (WallpaperTarget) -> Unit = {}
 
         fun set(bitmap: Bitmap, target: WallpaperTarget) {
             val now = active.incrementAndGet()
@@ -80,7 +82,9 @@ class WallpaperEngineTest {
             try {
                 threads += Thread.currentThread()
                 if (delayMs > 0) Thread.sleep(delayMs)
+                beforeSet(target)
                 if (fail) throw IOException("wallpaper manager failed")
+                pixels += bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
                 calls += bitmap to target
             } finally {
                 active.decrementAndGet()
@@ -122,6 +126,7 @@ class WallpaperEngineTest {
         initialClock: Long = baseTime,
         connectionValue: WallpaperConnection = WallpaperConnection.UNMETERED,
         dark: Boolean = false,
+        wallpaperIdentity: (() -> String?)? = null,
     ): Harness {
         clock = initialClock
         connection = connectionValue
@@ -137,6 +142,7 @@ class WallpaperEngineTest {
             baseDir = baseDir,
             debounceMs = debounceMs,
             systemDark = { systemDark },
+            wallpaperIdentity = wallpaperIdentity,
         )
         val changer = WallpaperChanger(app, deps)
         changer.onConfigChanged(config)
@@ -263,6 +269,258 @@ class WallpaperEngineTest {
         h.state.startScheduled(pendingOnly) { result += it; done.countDown() }
         assertTrue(done.await(8, TimeUnit.SECONDS))
         return result.single()
+    }
+
+    private fun awaitSnapshot(h: Harness, matches: (WallpaperStore.Snapshot) -> Boolean): WallpaperStore.Snapshot {
+        val store = WallpaperStore(h.baseDir)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        do {
+            val snapshot = store.load()
+            if (matches(snapshot)) return snapshot
+            Thread.sleep(5)
+        } while (System.nanoTime() < deadline)
+        error("timed out waiting for wallpaper snapshot: ${store.load()}")
+    }
+
+    private fun photoTransport() = FakeTransport().apply {
+        apiHandler = { openverse(listOf("first", "second", "third")) }
+        imageHandler = { url -> bytes(if (url.endsWith("first.jpg")) Color.WHITE else Color.BLACK) }
+    }
+
+    private fun LauncherConfig.target(target: WallpaperTarget) = copy(wallpaper = wallpaper.copy(target = target))
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun targetOnlyReusesTheRenderedImageOfflineWithoutChangingRotation() {
+        val h = create(config(), photoTransport())
+        h.state.next()
+        awaitCalls(h, 1)
+        val previous = WallpaperStore(h.baseDir).load()
+        assertTrue(previous.imageCached)
+        connection = WallpaperConnection.OFFLINE
+        clock += dayMs
+        screen = WallpaperScreen(400, 800)
+
+        h.state.onConfigChanged(h.config.target(WallpaperTarget.BOTH))
+        awaitCalls(h, 2)
+        assertEquals(listOf(WallpaperTarget.HOME, WallpaperTarget.BOTH), h.recorder.calls.map { it.second })
+        assertEquals(listOf(Color.WHITE, Color.WHITE), h.recorder.pixels)
+        assertTrue(h.recorder.threads.all { it != Looper.getMainLooper().thread })
+        assertEquals(listOf("https://upload.wikimedia.org/first.jpg"), h.transport.imageCalls)
+        assertEquals(1, h.transport.apiCalls.size)
+        val updated = WallpaperStore(h.baseDir).load()
+        assertFalse(updated.hasPending)
+        assertEquals(previous.credit, updated.credit)
+        assertEquals(previous.changedAt, updated.changedAt)
+        assertEquals(previous.recent, updated.recent)
+    }
+
+    @Test fun narrowingEitherScreenDoesNotSetOrFetch() {
+        for (target in listOf(WallpaperTarget.HOME, WallpaperTarget.LOCK)) {
+            val h = create(config(target = WallpaperTarget.BOTH), photoTransport(), baseDir = temp.newFolder())
+            h.state.next()
+            awaitCalls(h, 1)
+            h.state.onConfigChanged(h.config.target(target))
+            val saved = awaitSnapshot(h) { it.configKey?.contains("\"${target.name}\"") == true }
+            assertFalse(saved.hasPending)
+            assertFalse(scheduled(h, pendingOnly = true))
+            assertEquals(listOf(WallpaperTarget.BOTH), h.recorder.calls.map { it.second })
+            assertEquals(1, h.transport.imageCalls.size)
+        }
+    }
+
+    @Test fun otherRequestChangesWinWhetherSimultaneousOrAlreadyPending() {
+        debounceMs = 300
+        for (alreadyPending in listOf(false, true)) {
+            val transport = photoTransport().apply {
+                apiHandler = { url -> openverse(listOf(if (url.contains("q=forest")) "second" else "first")) }
+            }
+            val h = create(config(), transport, baseDir = temp.newFolder())
+            h.state.next()
+            awaitCalls(h, 1)
+            val changed = config(style = WallpaperStyle.NATURE)
+            if (alreadyPending) {
+                h.state.onConfigChanged(changed)
+                awaitSnapshot(h) { it.pending }
+            }
+            h.state.onConfigChanged(changed.target(WallpaperTarget.LOCK))
+            awaitCalls(h, 2)
+            assertEquals(listOf(WallpaperTarget.HOME, WallpaperTarget.LOCK), h.recorder.calls.map { it.second })
+            assertEquals("Title second", h.state.state.value.credit?.title)
+            assertEquals(2, transport.imageCalls.size)
+        }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun legacyStateDoesNotTriggerAChangeButMissingAndUnreadableImagesFallBack() {
+        for (legacy in listOf(true, false)) {
+            val dir = temp.newFolder()
+            val h = if (legacy) {
+                WallpaperStore(dir).save(WallpaperStore.Snapshot(
+                    changedAt = baseTime,
+                    configKey = """[true,"OPENVERSE","MINIMAL",null,"ANY","HOME",null,null]""",
+                ))
+                create(config(), photoTransport(), baseDir = dir).also {
+                    assertFalse(scheduled(it, pendingOnly = true))
+                    assertFalse(scheduled(it))
+                    assertTrue(it.transport.apiCalls.isEmpty())
+                }
+            } else {
+                create(config(), photoTransport(), baseDir = dir).also {
+                    it.state.next()
+                    awaitCalls(it, 1)
+                    assertTrue(WallpaperStore(dir).load().imageCached)
+                    File(dir, "current.jpg").writeText("not a JPEG")
+                }
+            }
+            h.state.onConfigChanged(h.config.target(WallpaperTarget.BOTH))
+            awaitCalls(h, if (legacy) 1 else 2)
+            assertEquals(WallpaperTarget.BOTH, h.recorder.calls.last().second)
+            assertEquals(if (legacy) "Title first" else "Title second", h.state.state.value.credit?.title)
+        }
+    }
+
+    @Test fun failedCacheWriteDoesNotFailTheSetOrAllowAnOlderImageAfterRestart() {
+        val h = create(config(), photoTransport())
+        h.state.next()
+        awaitCalls(h, 1)
+        val cache = File(h.baseDir, "current.jpg")
+        val old = File(h.baseDir, "old.jpg")
+        assertTrue(cache.renameTo(old))
+        assertTrue(cache.mkdir())
+        File(cache, "obstruction").writeText("block atomic rename")
+
+        h.state.next()
+        awaitCalls(h, 2)
+        assertEquals("Title second", h.state.state.value.credit?.title)
+        assertNull(h.state.state.value.error)
+        assertFalse(WallpaperStore(h.baseDir).load().imageCached)
+        // Even if an older file occupies the cache path, the snapshot must reject it.
+        assertTrue(cache.renameTo(File(h.baseDir, "obstruction")))
+        assertTrue(old.renameTo(cache))
+        val restarted = create(config(target = WallpaperTarget.BOTH), h.transport)
+        awaitCalls(restarted, 1)
+        assertEquals("Title third", restarted.state.state.value.credit?.title)
+    }
+
+    @Test fun staleImageAndSnapshotAreRejectedIfDiskCouldNotInvalidateEither() {
+        val lockId = AtomicInteger(1)
+        val identity = { "1:${lockId.get()}" }
+        val h = create(config(), photoTransport(), wallpaperIdentity = identity)
+        h.state.next()
+        awaitCalls(h, 1)
+        val saved = WallpaperStore(h.baseDir).load()
+        assertEquals("1:1", saved.wallpaperIdentity)
+
+        // The platform accepted a set, but a disk failure left both files unchanged.
+        lockId.incrementAndGet()
+        val restarted = create(config(target = WallpaperTarget.BOTH), h.transport, wallpaperIdentity = identity)
+        awaitCalls(restarted, 1)
+        assertEquals("Title second", restarted.state.state.value.credit?.title)
+        assertEquals(WallpaperTarget.BOTH, restarted.recorder.calls.single().second)
+    }
+
+    @Test fun disabledDailyOnlySavesTheSettingAndNextUsesTheNewTarget() {
+        val h = create(config(enabled = false), photoTransport())
+        h.state.next()
+        awaitCalls(h, 1)
+        h.state.onConfigChanged(h.config.target(WallpaperTarget.LOCK))
+        val saved = awaitSnapshot(h) { it.configKey?.contains("\"LOCK\"") == true }
+        assertFalse(saved.hasPending)
+        assertFalse(scheduled(h, pendingOnly = true))
+        assertEquals(1, h.recorder.calls.size)
+        h.state.next()
+        awaitCalls(h, 2)
+        assertEquals(WallpaperTarget.LOCK, h.recorder.calls.last().second)
+        assertEquals("Title second", h.state.state.value.credit?.title)
+    }
+
+    @Test fun rapidTargetChangesUseTheReallyAppliedTarget() {
+        debounceMs = 500
+        val h = create(config(), photoTransport())
+        h.state.next()
+        awaitCalls(h, 1)
+        h.state.onConfigChanged(h.config.target(WallpaperTarget.BOTH))
+        awaitSnapshot(h) { it.targetPending }
+        h.state.onConfigChanged(h.config)
+        awaitSnapshot(h) { !it.hasPending }
+        assertFalse(scheduled(h, pendingOnly = true))
+        assertEquals(1, h.recorder.calls.size)
+
+        h.state.onConfigChanged(h.config.target(WallpaperTarget.LOCK))
+        awaitSnapshot(h) { it.targetPending }
+        h.state.onConfigChanged(h.config.target(WallpaperTarget.BOTH))
+        awaitCalls(h, 2)
+        assertEquals(listOf(WallpaperTarget.HOME, WallpaperTarget.BOTH), h.recorder.calls.map { it.second })
+        assertEquals(1, h.transport.imageCalls.size)
+    }
+
+    @Test fun targetChangeDuringAPlatformSetUsesTheCompletedApply() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val h = create(config(), photoTransport())
+        h.state.next()
+        awaitCalls(h, 1)
+        h.recorder.beforeSet = { target ->
+            if (target == WallpaperTarget.LOCK) {
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+            }
+        }
+        h.state.onConfigChanged(h.config.target(WallpaperTarget.LOCK))
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            h.state.onConfigChanged(h.config)
+        } finally {
+            release.countDown()
+        }
+        awaitCalls(h, 3)
+        assertEquals(listOf(WallpaperTarget.HOME, WallpaperTarget.LOCK, WallpaperTarget.HOME),
+            h.recorder.calls.map { it.second })
+        assertEquals(1, h.recorder.maxActive.get())
+        assertEquals(1, h.transport.imageCalls.size)
+    }
+
+    @Test fun targetIntentSurvivesRestartDuringDebounceAndDoesNotRequireWifi() {
+        debounceMs = 120_000
+        val h = create(config(), photoTransport())
+        h.state.next()
+        awaitCalls(h, 1)
+        val target = h.config.target(WallpaperTarget.BOTH)
+        h.state.onConfigChanged(target)
+        awaitSnapshot(h) { it.targetPending }
+        val scheduler = app.getSystemService(JobScheduler::class.java)!!
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (scheduler.getPendingJob(WallpaperJob.PENDING_ID) == null && System.nanoTime() < deadline) Thread.sleep(5)
+        assertEquals(android.app.job.JobInfo.NETWORK_TYPE_NONE, scheduler.getPendingJob(WallpaperJob.PENDING_ID)?.networkType)
+        assertEquals(1, h.recorder.calls.size)
+
+        debounceMs = 0
+        val restarted = create(target, connectionValue = WallpaperConnection.OFFLINE)
+        awaitCalls(restarted, 1)
+        assertEquals(WallpaperTarget.BOTH, restarted.recorder.calls.single().second)
+        assertEquals("Title first", restarted.state.state.value.credit?.title)
+        assertTrue(restarted.transport.apiCalls.isEmpty() && restarted.transport.imageCalls.isEmpty())
+        assertFalse(WallpaperStore(h.baseDir).load().hasPending)
+    }
+
+    @Test fun failedTargetSetKeepsIntentWithoutRetryingInALoop() {
+        val h = create(config(), photoTransport())
+        h.state.next()
+        awaitCalls(h, 1)
+        h.recorder.fail = true
+        val target = h.config.target(WallpaperTarget.LOCK)
+        h.state.onConfigChanged(target)
+        awaitError(h, WallpaperError.FAILED)
+        assertTrue(WallpaperStore(h.baseDir).load().targetPending)
+        assertEquals(2, h.recorder.threads.size)
+        assertNull(app.getSystemService(JobScheduler::class.java)!!.getPendingJob(WallpaperJob.PENDING_ID))
+        assertEquals("Title first", h.state.state.value.credit?.title)
+
+        val restarted = create(target, connectionValue = WallpaperConnection.METERED)
+        awaitCalls(restarted, 1)
+        assertEquals(WallpaperTarget.LOCK, restarted.recorder.calls.single().second)
+        assertNull(restarted.state.state.value.error)
+        assertTrue(restarted.transport.apiCalls.isEmpty() && restarted.transport.imageCalls.isEmpty())
     }
 
     @Test fun oldDailyCapIsIgnoredAndFailedSearchesDoNotAdvanceTheCursorOrConsumeQuota() {

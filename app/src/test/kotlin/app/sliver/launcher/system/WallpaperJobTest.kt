@@ -250,10 +250,10 @@ class WallpaperJobTest {
         assertFalse(pending())
     }
 
-    @Test fun packageVersionIs032() {
+    @Test fun packageVersionIs035() {
         val info = app.packageManager.getPackageInfo(app.packageName, 0)
-        assertEquals("0.3.2", info.versionName)
-        assertEquals(8L, info.longVersionCode)
+        assertEquals("0.3.5", info.versionName)
+        assertEquals(11L, info.longVersionCode)
     }
 
     @Test fun scheduledRunChangesAtMostOncePerDayAndRespectsEnabled() {

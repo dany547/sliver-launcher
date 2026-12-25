@@ -1,20 +1,39 @@
 package app.sliver.launcher.ui.home
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -22,16 +41,22 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import app.sliver.core.config.HorizontalAlign
 import app.sliver.core.config.LauncherConfig
+import app.sliver.core.config.Place
 import app.sliver.core.config.TemperatureUnit
 import app.sliver.core.config.TextSpec
 import app.sliver.launcher.R
 import app.sliver.launcher.SliverApp
+import app.sliver.launcher.data.LOCATION_REFRESH_MS
+import app.sliver.launcher.data.WeatherRepository
+import app.sliver.launcher.ui.common.PressGuard
 import app.sliver.launcher.ui.theme.textStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -39,39 +64,37 @@ private const val MAX_WEATHER_AGE_MS = 6 * 60 * 60 * 1000L
 private const val STATS_INTERVAL_MS = 60 * 1000L
 
 @Composable
-fun WeatherLine(config: LauncherConfig, darkText: Boolean) {
+internal fun AutoWeatherLocation(config: LauncherConfig) {
+    if (!config.weather.visible || !config.weather.auto) return
+    val app = LocalContext.current.applicationContext as SliverApp
+    val locator = app.placeLocator
+    val optIn by app.autoLocationOptIns.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(locator, optIn, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                locator.refresh()
+                delay(LOCATION_REFRESH_MS)
+            }
+        }
+    }
+}
+
+@Composable
+fun WeatherLine(
+    config: LauncherConfig,
+    darkText: Boolean,
+    guard: PressGuard,
+    onOpenForecast: () -> Unit,
+) {
+    AutoWeatherLocation(config)
     val place = config.weather.place
     if (!config.weather.visible || place == null) return
 
     val app = LocalContext.current.applicationContext as SliverApp
     val repository = app.weatherRepository
     val snapshot by repository.state.collectAsStateWithLifecycle()
-    var now by remember { mutableLongStateOf(repository.now()) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    LaunchedEffect(repository, place, lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (isActive) {
-                now = repository.now()
-                repository.refresh(place)
-                now = repository.now()
-                delay(repository.nextRefreshDelay(place))
-            }
-        }
-    }
-
-    val fetchedAt = snapshot.weather?.fetchedAt?.takeIf { snapshot.place == place }
-    LaunchedEffect(repository, fetchedAt, lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            now = repository.now()
-            if (fetchedAt == null || fetchedAt > now) return@repeatOnLifecycle
-            val remaining = fetchedAt + MAX_WEATHER_AGE_MS - now
-            if (remaining > 0L) {
-                delay(remaining)
-                now = repository.now()
-            }
-        }
-    }
+    val now by WeatherRefreshLoop(place, repository)
 
     val current = snapshot.weather ?: return
     if (snapshot.place != place) return
@@ -94,11 +117,130 @@ fun WeatherLine(config: LauncherConfig, darkText: Boolean) {
         spokenDegrees(highValue),
         spokenDegrees(lowValue),
     )
-    BasicText(
-        line,
-        Modifier.padding(vertical = 2.dp).semantics { contentDescription = sentence },
-        style = thinLineStyle(config, darkText, 15f),
+    val openLabel = stringResource(R.string.forecast_open)
+    val alignment = when (config.clock.align) {
+        HorizontalAlign.START -> Alignment.TopStart
+        HorizontalAlign.CENTER -> Alignment.TopCenter
+        HorizontalAlign.END -> Alignment.TopEnd
+    }
+    Layout(
+        content = {
+            Box(
+                Modifier.weatherPress(guard, openLabel, onOpenForecast),
+                contentAlignment = alignment,
+            ) {
+                BasicText(
+                    line,
+                    Modifier.padding(vertical = 2.dp).semantics { contentDescription = sentence },
+                    style = thinLineStyle(config, darkText, 15f),
+                )
+            }
+        },
+        measurePolicy = { measurables, constraints ->
+            val measurable = measurables.single()
+            val touchMin = 48.dp.roundToPx()
+            val intrinsicWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth
+            val naturalHeight = measurable.minIntrinsicHeight(intrinsicWidth)
+            val touchHeight = maxOf(naturalHeight, touchMin)
+            // Report the natural height so the line below keeps its place, but give the
+            // touch target its full 48dp, starting at the text top.
+            val placeable = measurable.measure(constraints.copy(minHeight = touchHeight))
+            val reportHeight = minOf(naturalHeight, placeable.height).coerceAtLeast(0)
+            layout(placeable.width, reportHeight) { placeable.place(0, 0) }
+        },
     )
+}
+
+/**
+ * The one weather loop, shared by the home line and the forecast screen: refresh on the
+ * repository cadence while started, and track the current time so readings expire on time.
+ */
+@Composable
+internal fun WeatherRefreshLoop(place: Place, repository: WeatherRepository): State<Long> {
+    val state = remember(repository, place) { mutableLongStateOf(repository.now()) }
+    var now by state
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(repository, place, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                now = repository.now()
+                repository.refresh(place)
+                now = repository.now()
+                delay(repository.nextRefreshDelay(place))
+            }
+        }
+    }
+    val snapshot by repository.state.collectAsStateWithLifecycle()
+    val fetchedAt = snapshot.weather?.fetchedAt?.takeIf { snapshot.place == place }
+    LaunchedEffect(repository, fetchedAt, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            now = repository.now()
+            if (fetchedAt == null || fetchedAt > now) return@repeatOnLifecycle
+            val remaining = fetchedAt + MAX_WEATHER_AGE_MS - now
+            if (remaining > 0L) {
+                delay(remaining)
+                now = repository.now()
+            }
+        }
+    }
+    return state
+}
+
+/**
+ * Tap opens the forecast, like a favourite launches its app: the first tap fires even when a
+ * double tap is bound elsewhere on home, so double tapping the line opens the forecast instead
+ * of locking. Moves stay unconsumed so a swipe still reaches the home recognizer, and at the
+ * long press timeout the guard is released so the recognizer can fire its long press.
+ */
+private fun Modifier.weatherPress(
+    guard: PressGuard,
+    clickLabel: String,
+    onOpen: () -> Unit,
+): Modifier = composed {
+    val open by rememberUpdatedState(onOpen)
+    val label by rememberUpdatedState(clickLabel)
+    Modifier
+        .semantics(mergeDescendants = true) {
+            role = Role.Button
+            onClick(label) { open(); true }
+        }
+        .onKeyEvent {
+            val confirm = it.key == Key.Enter || it.key == Key.DirectionCenter
+            if (confirm && it.type == KeyEventType.KeyUp) open()
+            confirm
+        }
+        .focusable()
+        .pointerInput(guard) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (down.isConsumed) return@awaitEachGesture
+                guard.held = true
+                try {
+                    val tapped = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        var result: Boolean? = null
+                        while (result == null) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                            if (change == null || change.isConsumed ||
+                                (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                            ) {
+                                result = false
+                            } else if (!change.pressed) {
+                                change.consume()
+                                result = true
+                            }
+                        }
+                        result
+                    }
+                    when (tapped) {
+                        true -> open()
+                        false -> Unit
+                        null -> guard.held = false
+                    }
+                } finally {
+                    guard.held = false
+                }
+            }
+        }
 }
 
 @Composable
@@ -133,16 +275,16 @@ fun StatsLine(config: LauncherConfig, darkText: Boolean) {
 }
 
 @Composable
-private fun spokenDegrees(value: Int): String =
+internal fun spokenDegrees(value: Int): String =
     pluralStringResource(R.plurals.weather_degrees, abs(value), value)
 
-private fun displayTemperature(celsius: Double, unit: TemperatureUnit): Int = when (unit) {
+internal fun displayTemperature(celsius: Double, unit: TemperatureUnit): Int = when (unit) {
     TemperatureUnit.CELSIUS -> celsius.roundToInt()
     TemperatureUnit.FAHRENHEIT -> (celsius * 9.0 / 5.0 + 32.0).roundToInt()
 }
 
 @StringRes
-private fun conditionResource(code: Int): Int = when (code) {
+internal fun conditionResource(code: Int): Int = when (code) {
     0 -> R.string.weather_clear
     1 -> R.string.weather_mainly_clear
     2 -> R.string.weather_partly_cloudy
@@ -171,7 +313,7 @@ private fun conditionResource(code: Int): Int = when (code) {
 }
 
 @Composable
-private fun thinLineStyle(config: LauncherConfig, darkText: Boolean, sizeSp: Float): TextStyle {
+internal fun thinLineStyle(config: LauncherConfig, darkText: Boolean, sizeSp: Float): TextStyle {
     val homeInk = rememberHomeInk(darkText)
     return TextSpec(config.clock.text.font, sizeSp, 300).textStyle(homeInk.ink)
         .copy(shadow = homeInk.shadow, textAlign = config.clock.align.textAlign())

@@ -2,6 +2,7 @@ package app.sliver.launcher.data
 
 import app.sliver.core.config.Place
 import app.sliver.core.config.isValid
+import app.sliver.core.weather.ForecastDay
 import app.sliver.core.weather.Weather
 import app.sliver.core.weather.WeatherCodec
 import java.io.ByteArrayOutputStream
@@ -232,14 +233,32 @@ open class WeatherRepository(
     }
 
     private fun parseWeather(json: JSONObject): Weather? {
+        val days = json.optJSONArray("days")?.let { array ->
+            (0 until array.length()).mapNotNull { index -> parseForecastDay(array.optJSONObject(index)) }
+        } ?: emptyList()
+        val offset = json.optInt("utcOffsetSeconds", 0).takeIf { it in -64_800..64_800 } ?: 0
         val weather = Weather(
             temperature = json.optDouble("temperature", Double.NaN),
             code = json.optInt("code", -1),
             high = json.optDouble("high", Double.NaN),
             low = json.optDouble("low", Double.NaN),
             fetchedAt = json.optLong("fetchedAt", -1L),
+            days = days.distinctBy { it.date },
+            utcOffsetSeconds = offset,
         )
         return weather.takeIf { WeatherCodec.isValid(it) }
+    }
+
+    private fun parseForecastDay(json: JSONObject?): ForecastDay? {
+        json ?: return null
+        val date = json.opt("date") as? String ?: return null
+        val day = ForecastDay(
+            date = date,
+            code = json.optInt("code", -1),
+            high = json.optDouble("high", Double.NaN),
+            low = json.optDouble("low", Double.NaN),
+        )
+        return day.takeIf { WeatherCodec.isValid(it) }
     }
 
     private fun save() {
@@ -255,12 +274,22 @@ open class WeatherRepository(
                     .put("attemptedAt", entry.attemptedAt)
                     .put("succeeded", entry.succeeded)
                 entry.weather?.let { weather ->
+                    val days = JSONArray()
+                    weather.days.forEach { day ->
+                        days.put(JSONObject()
+                            .put("date", day.date)
+                            .put("code", day.code)
+                            .put("high", day.high)
+                            .put("low", day.low))
+                    }
                     item.put("weather", JSONObject()
                         .put("temperature", weather.temperature)
                         .put("code", weather.code)
                         .put("high", weather.high)
                         .put("low", weather.low)
-                        .put("fetchedAt", weather.fetchedAt))
+                        .put("fetchedAt", weather.fetchedAt)
+                        .put("utcOffsetSeconds", weather.utcOffsetSeconds)
+                        .put("days", days))
                 }
                 array.put(item)
             }
@@ -274,8 +303,8 @@ open class WeatherRepository(
     private fun forecastUrl(place: Place): String =
         "$FORECAST_URL?latitude=${place.latitude}&longitude=${place.longitude}" +
             "&current=temperature_2m,weather_code" +
-            "&daily=temperature_2m_max,temperature_2m_min" +
-            "&timezone=auto&temperature_unit=celsius"
+            "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+            "&timezone=auto&temperature_unit=celsius&forecast_days=5"
 
     private companion object {
         const val FORECAST_URL = "https://api.open-meteo.com/v1/forecast"

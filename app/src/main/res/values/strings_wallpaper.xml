@@ -9,7 +9,7 @@
     <string name="wp_next_image">Next image</string>
     <string name="wp_working">Working…</string>
     <string name="wp_your_search">Your search</string>
-    <string name="wp_apply_to">Apply to</string>
+    <string name="wp_apply_to">Show image on</string>
     <string name="wp_wifi_only">Wi-Fi only</string>
     <string name="wp_no_image">No image yet</string>
     <string name="wp_credit_title">Title</string>
@@ -19,7 +19,7 @@
     <string name="wp_no_folder">No folder chosen</string>
     <string name="wp_target_home">Home screen</string>
     <string name="wp_target_lock">Lock screen</string>
-    <string name="wp_target_both">Both</string>
+    <string name="wp_target_both">Both, same image</string>
     <string name="wp_source_commons">Wikimedia Commons</string>
     <string name="wp_source_commons_desc">Free photos from Wikimedia Commons</string>
     <string name="wp_source_openverse">Openverse</string>

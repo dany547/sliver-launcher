@@ -183,6 +183,11 @@ internal fun WallpaperPage(config: LauncherConfig, host: SettingsHost) {
         }
         if (!wallpaper.enabled) Note(stringResource(R.string.wp_replaces))
         ChoiceRow(
+            stringResource(R.string.wp_apply_to),
+            WallpaperTarget.entries.map { it to wallpaperTargetLabel(it) },
+            wallpaper.target,
+        ) { v -> host.edit { it.copy(wallpaper = it.wallpaper.copy(target = v)) } }
+        ChoiceRow(
             stringResource(R.string.set_style),
             WallpaperStyle.entries.map { it to wallpaperStyleLabel(it) },
             wallpaper.style,
@@ -302,11 +307,6 @@ internal fun WallpaperAdvancedPage(config: LauncherConfig, host: SettingsHost) {
     val state = rememberWallpaperState()
     val credit = state.credit
     SettingsPage(stringResource(R.string.advanced), host::back) {
-        ChoiceRow(
-            stringResource(R.string.wp_apply_to),
-            WallpaperTarget.entries.map { it to wallpaperTargetLabel(it) },
-            wallpaper.target,
-        ) { v -> host.edit { it.copy(wallpaper = it.wallpaper.copy(target = v)) } }
         SwitchRow(stringResource(R.string.wp_wifi_only), wallpaper.wifiOnly) { v ->
             host.edit { it.copy(wallpaper = it.wallpaper.copy(wifiOnly = v)) }
         }

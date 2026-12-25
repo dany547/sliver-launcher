@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import app.sliver.core.gesture.Zone
 
-enum class Screen { HOME, DRAWER, HIDDEN, SETTINGS, ONBOARDING }
+enum class Screen { HOME, DRAWER, HIDDEN, SETTINGS, ONBOARDING, FORECAST }
 
 enum class Page {
     MAIN, STYLE, STYLE_ADVANCED, WALLPAPER, WALLPAPER_SOURCES, WALLPAPER_ADVANCED,

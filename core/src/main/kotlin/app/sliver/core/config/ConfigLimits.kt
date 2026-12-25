@@ -1,5 +1,7 @@
 package app.sliver.core.config
 
+import app.sliver.core.weather.samePlace
+
 /** Bounds shared by config normalization and the settings sliders. */
 object ConfigLimits {
     const val CLOCK_TEXT_SIZE_MIN_SP = 24f
@@ -33,6 +35,7 @@ object ConfigLimits {
     const val TOP_ROW_COUNT_MIN = 3
     const val TOP_ROW_COUNT_MAX = 8
     const val WALLPAPER_QUERY_MAX_LENGTH = 100
+    const val WEATHER_PLACES_MAX = 8
 }
 
 fun Place.isValid(): Boolean =
@@ -107,7 +110,18 @@ private fun DrawerConfig.normalized(): DrawerConfig = copy(
 
 private fun WeatherConfig.normalized(): WeatherConfig = copy(
     place = place?.takeIf { it.isValid() },
+    places = places.normalizedPlaces(),
 )
+
+private fun List<Place>.normalizedPlaces(): List<Place> {
+    val result = mutableListOf<Place>()
+    for (place in this) {
+        if (!place.isValid() || result.any { samePlace(it, place) }) continue
+        result += place
+        if (result.size == ConfigLimits.WEATHER_PLACES_MAX) break
+    }
+    return result
+}
 
 private fun WallpaperConfig.normalized(): WallpaperConfig = copy(
     sources = sources.ifEmpty { setOf(WallpaperSource.COMMONS, WallpaperSource.OPENVERSE) },

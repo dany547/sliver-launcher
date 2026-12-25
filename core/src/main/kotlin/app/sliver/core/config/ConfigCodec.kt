@@ -1,6 +1,7 @@
 package app.sliver.core.config
 
 import app.sliver.core.gesture.Binding
+import app.sliver.core.weather.samePlace
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -102,8 +103,10 @@ object ConfigCodec {
         result = result.mapObject("weather") { weather ->
             weather
                 .withBoolean("visible")
+                .withBoolean("auto")
                 .withEnum("unit", TemperatureUnit.entries)
                 .withPlace()
+                .withPlaces()
         }
         result = result.mapObject("topRow") { topRow ->
             topRow
@@ -182,14 +185,36 @@ object ConfigCodec {
         return if (validPlace(place)) this else JsonObject(this - "place")
     }
 
-    private fun validPlace(element: JsonElement): Boolean {
-        if (element is JsonNull) return true
-        val place = element as? JsonObject ?: return false
-        val name = place["name"] as? JsonPrimitive ?: return false
-        if (!name.isString) return false
-        val latitude = (place["latitude"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: return false
-        val longitude = (place["longitude"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: return false
-        return Place(name.content, latitude, longitude).isValid()
+    private fun JsonObject.withPlaces(): JsonObject {
+        val value = this["places"]
+        if (value == null) {
+            val place = this["place"] as? JsonObject ?: return this
+            if (parsePlace(place) == null) return this
+            return JsonObject(this + ("places" to JsonArray(listOf(place))))
+        }
+        if (value !is JsonArray) return JsonObject(this - "places")
+        val seen = mutableListOf<Place>()
+        val kept = mutableListOf<JsonElement>()
+        for (element in value) {
+            val place = parsePlace(element) ?: continue
+            if (seen.any { samePlace(it, place) }) continue
+            seen += place
+            kept += element
+            if (kept.size == ConfigLimits.WEATHER_PLACES_MAX) break
+        }
+        return JsonObject(this + ("places" to JsonArray(kept)))
+    }
+
+    private fun validPlace(element: JsonElement): Boolean =
+        element is JsonNull || parsePlace(element) != null
+
+    private fun parsePlace(element: JsonElement): Place? {
+        val place = element as? JsonObject ?: return null
+        val name = place["name"] as? JsonPrimitive ?: return null
+        if (!name.isString) return null
+        val latitude = (place["latitude"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: return null
+        val longitude = (place["longitude"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: return null
+        return Place(name.content, latitude, longitude).takeIf { it.isValid() }
     }
 
     private fun JsonObject.sanitizeWallpaper(): JsonObject =

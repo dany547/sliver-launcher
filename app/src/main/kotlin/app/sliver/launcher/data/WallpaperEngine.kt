@@ -6,6 +6,7 @@ import app.sliver.core.config.LauncherConfig
 import app.sliver.core.config.WallpaperConfig
 import app.sliver.core.config.WallpaperSource
 import app.sliver.core.config.WallpaperStyle
+import app.sliver.core.config.WallpaperTarget
 import app.sliver.core.config.WallpaperTone
 import app.sliver.core.wallpaper.CommonsSizing
 import app.sliver.core.wallpaper.WallpaperArt
@@ -54,6 +55,7 @@ internal class WallpaperEngine(
     private var config: LauncherConfig? = null
 
     private val requests = Any()
+    private var initialConfig: LauncherConfig? = null
     private var pendingDebounce: Job? = null
     private var manual: Job? = null
     private var active: Job? = null
@@ -74,7 +76,7 @@ internal class WallpaperEngine(
                 mutex.withLock {
                     val current = resolveConfig()
                     prepare(current)
-                    change(current, ignoreWifi = true, fromPendingJob = false)
+                    change(current, manualNext = true, fromPendingJob = false)
                 }
             }
             manual = job
@@ -85,14 +87,25 @@ internal class WallpaperEngine(
     fun runScheduled(pendingOnly: Boolean, onFinished: (retry: Boolean) -> Unit): Job {
         var retry = false
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            mutex.withLock {
-                val current = resolveConfig()
-                prepare(current)
-                if (!current.wallpaper.enabled) return@withLock
-                if (!snapshot.pending && (pendingOnly || snapshot.changedAt?.let(::dayOf) == dayOf(deps.clock()))) {
-                    return@withLock
+            // A recovery job can become eligible while the live debounce still owns this request.
+            var waitedForDebounce = false
+            while (true) {
+                val debounce = mutex.withLock {
+                    val current = resolveConfig()
+                    synchronized(requests) { pendingDebounce?.takeUnless { it.isCompleted } }
+                        ?.let { return@withLock it }
+                    prepare(current)
+                    if (!current.wallpaper.enabled) return@launch
+                    // The live attempt already reported the failure; don't repeat it immediately.
+                    if (waitedForDebounce && snapshot.targetPending && snapshot.error == WallpaperError.FAILED) return@launch
+                    if (!snapshot.hasPending && (pendingOnly || snapshot.changedAt?.let(::dayOf) == dayOf(deps.clock()))) {
+                        return@launch
+                    }
+                    retry = change(current, manualNext = false, fromPendingJob = pendingOnly)
+                    return@launch
                 }
-                retry = change(current, ignoreWifi = false, fromPendingJob = pendingOnly)
+                debounce.join()
+                waitedForDebounce = true
             }
         }
         job.invokeOnCompletion { cause -> onFinished(cause == null && retry) }
@@ -103,6 +116,7 @@ internal class WallpaperEngine(
     fun onConfigChanged(newConfig: LauncherConfig) {
         synchronized(requests) {
             val old = config
+            val initial = initialConfig ?: newConfig.also { initialConfig = it }
             config = newConfig
             if (old != null && sameRequest(old, newConfig)) return
             if (old != null) {
@@ -115,26 +129,35 @@ internal class WallpaperEngine(
                 // Persist the intent before waiting for a burst of settings changes to settle.
                 mutex.withLock {
                     ensureLoaded()
-                    if (snapshot.configKey == null && old != null) prepare(old)
+                    if (snapshot.configKey == null && old != null) prepare(initial)
                     prepare(newConfig)
-                    if (old == null) {
+                    if (snapshot.targetPending && snapshot.imageCached) {
+                        // Keep a network-free recovery job in case the process dies during debounce.
+                        val local = newConfig.wallpaper.copy(sources = setOf(WallpaperSource.GENERATED))
+                        WallpaperJob.schedulePending(context, local, "target:${configKey(newConfig)}")
+                    }
+                    if (old == null && !snapshot.targetPending) {
                         if (snapshot.pending && !allSourcesBlockedLong(newConfig)) {
                             WallpaperJob.schedulePending(context, newConfig.wallpaper, configKey(newConfig))
+                        } else if (!snapshot.hasPending) {
+                            WallpaperJob.cancelPending(context)
                         }
                         return@launch
                     }
                 }
                 delay(deps.debounceMs)
                 mutex.withLock {
-                    if (snapshot.pending) change(newConfig, ignoreWifi = false, fromPendingJob = false)
+                    if (snapshot.hasPending) change(newConfig, manualNext = false, fromPendingJob = false)
+                    else WallpaperJob.cancelPending(context)
                 }
             }
         }
     }
 
-    private fun configKey(config: LauncherConfig): String = with(config.wallpaper) {
+    // Keep the persisted key format: an upgrade alone is not a new request.
+    private fun configKey(config: LauncherConfig, target: WallpaperTarget? = config.wallpaper.target): String = with(config.wallpaper) {
         JSONArray(listOf(enabled, sources.map { it.name }.sorted().joinToString(","), style.name,
-            query.trim().takeIf { style == WallpaperStyle.CUSTOM }, tone.name, target.name,
+            query.trim().takeIf { style == WallpaperStyle.CUSTOM }, tone.name, target?.name,
             config.style.theme.name.takeIf { tone == WallpaperTone.AUTO }, folder)).toString()
     }
 
@@ -145,14 +168,41 @@ internal class WallpaperEngine(
         currentCoroutineContext().ensureActive()
         ensureLoaded()
         val key = configKey(current)
-        if (snapshot.configKey == key) return
+        val wifiOnly = current.wallpaper.wifiOnly
+        val previousKey = snapshot.configKey
+        if (previousKey == key) {
+            if (snapshot.wifiOnly != wifiOnly) {
+                val otherChange = snapshot.wifiOnly != null && snapshot.targetPending
+                updateSnapshot(snapshot.copy(
+                    wifiOnly = wifiOnly,
+                    pending = snapshot.pending || otherChange,
+                    targetPending = snapshot.targetPending && !otherChange,
+                ))
+            }
+            return
+        }
+        val previous = previousKey?.let {
+            try { JSONArray(it) } catch (_: JSONException) { null }
+        }
+        val previousTarget = WallpaperTarget.entries.firstOrNull { it.name == previous?.optString(TARGET_INDEX) }
+        val target = current.wallpaper.target
+        val onlyTarget = previousTarget != null && previousTarget != target &&
+            (snapshot.wifiOnly == null || snapshot.wifiOnly == wifiOnly) &&
+            previous?.put(TARGET_INDEX, JSONObject.NULL)?.toString() == configKey(current, target = null)
+        val enabled = current.wallpaper.enabled
+        // Older snapshots can only tell us the previous setting, not which screens were set.
+        val applied = snapshot.appliedTarget ?: previousTarget.takeUnless { snapshot.pending }
         updateSnapshot(snapshot.copy(
             configKey = key,
-            pending = current.wallpaper.enabled && snapshot.configKey != null,
+            wifiOnly = wifiOnly,
+            appliedTarget = applied,
+            pending = enabled && previousKey != null && (snapshot.pending || !onlyTarget),
+            targetPending = enabled && onlyTarget && !snapshot.pending &&
+                applied != target && applied != WallpaperTarget.BOTH,
         ))
     }
 
-    private suspend fun change(current: LauncherConfig, ignoreWifi: Boolean, fromPendingJob: Boolean): Boolean {
+    private suspend fun change(current: LauncherConfig, manualNext: Boolean, fromPendingJob: Boolean): Boolean {
         val job = currentCoroutineContext()[Job]!!
         synchronized(requests) {
             job.ensureActive()
@@ -160,13 +210,12 @@ internal class WallpaperEngine(
             active = job
         }
         try {
-            val retry = performChange(current, ignoreWifi)
-            if (!fromPendingJob) {
-                if (snapshot.pending && retry) {
-                    WallpaperJob.schedulePending(context, current.wallpaper, configKey(current))
-                } else {
-                    WallpaperJob.cancelPending(context)
-                }
+            val wasTargetPending = snapshot.targetPending
+            val retry = performChange(current, manualNext)
+            if (snapshot.pending && retry && (!fromPendingJob || wasTargetPending)) {
+                WallpaperJob.schedulePending(context, current.wallpaper, configKey(current))
+            } else if (!fromPendingJob) {
+                WallpaperJob.cancelPending(context)
             }
             return retry
         } finally {
@@ -210,11 +259,47 @@ internal class WallpaperEngine(
         }
     }
 
-    private suspend fun performChange(config: LauncherConfig, ignoreWifi: Boolean): Boolean {
+    private suspend fun ensureCanSet(config: LauncherConfig) {
+        val job = currentCoroutineContext()[Job]!!
+        synchronized(requests) {
+            job.ensureActive()
+            ensureCurrent(config)
+        }
+    }
+
+    private fun wallpaperIdentity(): String? = try {
+        deps.wallpaperIdentity?.invoke()
+    } catch (_: Exception) {
+        null
+    }
+
+    private suspend fun performChange(config: LauncherConfig, manualNext: Boolean): Boolean {
         val previous = _state.value
         _state.value = previous.copy(working = true, error = null)
         try {
-            val result = findImage(config, ignoreWifi)
+            val target = config.wallpaper.target
+            if (!manualNext && snapshot.targetPending) {
+                // If storage was unwritable, both the old JPEG and its old snapshot may survive.
+                val sameWallpaper = deps.wallpaperIdentity == null ||
+                    (snapshot.wallpaperIdentity != null && snapshot.wallpaperIdentity == wallpaperIdentity())
+                val bitmap = if (snapshot.imageCached && sameWallpaper) store.loadCurrentImage() else null
+                if (bitmap != null) {
+                    try {
+                        ensureCanSet(config)
+                        deps.setWallpaper(bitmap, target)
+                    } finally {
+                        bitmap.recycle()
+                    }
+                    // The cached bitmap is already the current image; don't re-encode it.
+                    updateSnapshot(snapshot.copy(
+                        appliedTarget = target, targetPending = false, error = null,
+                        wallpaperIdentity = wallpaperIdentity(),
+                    ))
+                    return false
+                }
+                updateSnapshot(snapshot.copy(imageCached = false, targetPending = false, pending = true))
+            }
+            val result = findImage(config, ignoreWifi = manualNext)
             currentCoroutineContext().ensureActive()
             val picked = when (result) {
                 is SourceResult.Failure -> return recordError(
@@ -223,13 +308,21 @@ internal class WallpaperEngine(
                 )
                 is SourceResult.Success -> result.picked
             }
-            val job = currentCoroutineContext()[Job]!!
-            synchronized(requests) {
-                job.ensureActive()
-                ensureCurrent(config)
+            val hadImage = snapshot.imageCached
+            // Invalidate before setting: a death between the platform call and the cache write
+            // must not allow the old file to be reused. Restore it only if the set fails.
+            if (hadImage) updateSnapshot(snapshot.copy(imageCached = false))
+            var applied = false
+            try {
+                ensureCanSet(config)
+                // WallpaperManager is synchronous; an already-started platform set cannot be withdrawn.
+                deps.setWallpaper(picked.bitmap, target)
+                applied = true
+            } finally {
+                if (!applied && hadImage) updateSnapshot(snapshot.copy(imageCached = true))
             }
-            // WallpaperManager is synchronous; an already-started platform set cannot be withdrawn.
-            deps.setWallpaper(picked.bitmap, config.wallpaper.target)
+            val identity = wallpaperIdentity()
+            val imageCached = store.saveCurrentImage(picked.bitmap)
             picked.onApplied()
             val now = deps.clock()
             val current = snapshot
@@ -238,6 +331,7 @@ internal class WallpaperEngine(
             } ?: current.recent
             val updated = current.copy(
                 credit = picked.credit, changedAt = now, error = picked.warning, recent = recent, pending = false,
+                appliedTarget = target, targetPending = false, imageCached = imageCached, wallpaperIdentity = identity,
             )
             updateSnapshot(updated)
             _state.value = WallpaperState(working = true, credit = updated.credit, changedAt = now, error = updated.error)
@@ -246,9 +340,9 @@ internal class WallpaperEngine(
             _state.value = previous.copy(working = true)
             throw cancelled
         } catch (_: Exception) {
-            return recordError(previous, WallpaperError.FAILED)
+            return recordError(previous, WallpaperError.FAILED, retry = manualNext || !snapshot.targetPending)
         } catch (_: OutOfMemoryError) {
-            return recordError(previous, WallpaperError.FAILED)
+            return recordError(previous, WallpaperError.FAILED, retry = manualNext || !snapshot.targetPending)
         }
     }
 
@@ -786,6 +880,7 @@ internal class WallpaperEngine(
     )
 
     private companion object {
+        const val TARGET_INDEX = 5
         const val LONG_BLOCK_MS = 60 * 60 * 1000L
         const val GOOD_TONE_SCORE = 0.20f
         const val CONFIG_WAIT_STEPS = 40

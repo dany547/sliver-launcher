@@ -4,8 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -15,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -23,14 +27,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sliver.core.config.LauncherConfig
 import app.sliver.core.config.StatKind
 import app.sliver.core.config.TemperatureUnit
+import app.sliver.core.weather.choosePlace
+import app.sliver.core.weather.movePlace
+import app.sliver.core.weather.removePlace
+import app.sliver.core.weather.samePlace
 import app.sliver.launcher.R
 import app.sliver.launcher.SliverApp
+import app.sliver.launcher.data.LocationStatus
 import app.sliver.launcher.ui.common.rememberCitySearch
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Appends a stat when toggled on and removes it when toggled off, keeping the chosen order. */
 fun statsToggleTransform(kind: StatKind): (LauncherConfig) -> LauncherConfig = { config ->
@@ -53,6 +67,9 @@ fun moveStatTransform(kind: StatKind, dir: Int): (LauncherConfig) -> LauncherCon
 fun WeatherPage(config: LauncherConfig, host: SettingsHost) {
     val context = LocalContext.current
     val repository = remember(context) { (context.applicationContext as? SliverApp)?.weatherRepository }
+    val locator = remember(context) { (context.applicationContext as? SliverApp)?.placeLocator }
+    val statusFlow = remember(locator) { locator?.status ?: MutableStateFlow(LocationStatus.IDLE) }
+    val locationStatus by statusFlow.collectAsStateWithLifecycle()
     val searchState = rememberCitySearch()
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) { onDispose { searchState.cancelSearch() } }
@@ -66,6 +83,25 @@ fun WeatherPage(config: LauncherConfig, host: SettingsHost) {
             host.edit { it.copy(weather = it.weather.copy(visible = v)) }
         }
         if (config.weather.visible) {
+            SwitchRow(
+                stringResource(R.string.set_auto_location), config.weather.auto,
+                summary = stringResource(R.string.set_auto_location_summary),
+            ) { v -> host.setAutoLocation(v) }
+            // A refused permission leaves auto off, so this row shows even then;
+            // the other statuses only apply while automatic location is on.
+            if (locationStatus == LocationStatus.NO_PERMISSION) {
+                NavRow(
+                    stringResource(R.string.restricted_app_info_action),
+                    stringResource(R.string.set_location_no_permission),
+                ) { host.openOwnAppInfo() }
+            } else if (config.weather.auto) {
+                when (locationStatus) {
+                    LocationStatus.WORKING -> Note(stringResource(R.string.set_location_working))
+                    LocationStatus.LOCATION_OFF -> Note(stringResource(R.string.set_location_off))
+                    LocationStatus.UNAVAILABLE -> Note(stringResource(R.string.set_location_unavailable))
+                    LocationStatus.IDLE, LocationStatus.NO_PERMISSION -> Unit
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -85,7 +121,11 @@ fun WeatherPage(config: LauncherConfig, host: SettingsHost) {
                     enabled = !searchState.searching,
                 ) { Text(stringResource(R.string.search)) }
             }
-            config.weather.place?.let { place ->
+            // Deleting a saved place covers the active city; this only clears a legacy
+            // active place that is not in the saved list yet.
+            config.weather.place?.takeIf { active ->
+                config.weather.places.none { samePlace(it, active) }
+            }?.let { place ->
                 NavRow(
                     stringResource(R.string.set_remove_city), place.name,
                 ) { host.edit { it.copy(weather = it.weather.copy(place = null)) } }
@@ -96,8 +136,60 @@ fun WeatherPage(config: LauncherConfig, host: SettingsHost) {
                 found != null && found.isEmpty() -> Note(stringResource(R.string.set_no_city_found))
                 found != null -> found.forEach { place ->
                     NavRow(place.name) {
-                        host.edit { it.copy(weather = it.weather.copy(place = place)) }
+                        host.edit { it.copy(weather = it.weather.choosePlace(place)) }
                         searchState.clear()
+                    }
+                }
+            }
+            if (config.weather.places.isNotEmpty()) {
+                Note(stringResource(R.string.set_locations))
+                config.weather.places.forEachIndexed { index, place ->
+                    val active = config.weather.place?.let { samePlace(it, place) } == true
+                    val moveUpLabel = stringResource(R.string.set_move_place_up, place.name)
+                    val moveDownLabel = stringResource(R.string.set_move_place_down, place.name)
+                    val deleteLabel = stringResource(R.string.set_delete_place, place.name)
+                    Column {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .selectable(active, role = Role.RadioButton) {
+                                    host.edit { it.copy(weather = it.weather.choosePlace(place)) }
+                                }
+                                .padding(horizontal = 24.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            RowText(
+                                place.name,
+                                if (active) stringResource(R.string.set_current_city) else null,
+                                Modifier.weight(1f),
+                            )
+                            // Compact glyph buttons: long place names need the room.
+                            // The glyph is hidden from screen readers; the content
+                            // description carries the action and the city name.
+                            if (index > 0) {
+                                TextButton(
+                                    onClick = { host.edit { it.copy(weather = it.weather.movePlace(place, -1)) } },
+                                    Modifier.size(48.dp)
+                                        .semantics(mergeDescendants = true) { contentDescription = moveUpLabel },
+                                    contentPadding = PaddingValues(0.dp),
+                                ) { Text("\u2191", Modifier.clearAndSetSemantics {}) }
+                            }
+                            if (index < config.weather.places.lastIndex) {
+                                TextButton(
+                                    onClick = { host.edit { it.copy(weather = it.weather.movePlace(place, 1)) } },
+                                    Modifier.size(48.dp)
+                                        .semantics(mergeDescendants = true) { contentDescription = moveDownLabel },
+                                    contentPadding = PaddingValues(0.dp),
+                                ) { Text("\u2193", Modifier.clearAndSetSemantics {}) }
+                            }
+                            TextButton(
+                                onClick = { host.edit { it.copy(weather = it.weather.removePlace(place)) } },
+                                Modifier.size(48.dp)
+                                    .semantics(mergeDescendants = true) { contentDescription = deleteLabel },
+                                contentPadding = PaddingValues(0.dp),
+                            ) { Text("\u00d7", Modifier.clearAndSetSemantics {}) }
+                        }
+                        Hairline()
                     }
                 }
             }

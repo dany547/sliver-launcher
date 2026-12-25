@@ -1,12 +1,18 @@
 package app.sliver.launcher.data
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import app.sliver.core.config.WallpaperSource
 import app.sliver.core.config.WallpaperStyle
+import app.sliver.core.config.WallpaperTarget
 import app.sliver.core.wallpaper.WallpaperPool
 import app.sliver.core.wallpaper.WallpaperPoolCodec
 import app.sliver.core.wallpaper.WallpaperLimits
 import app.sliver.core.wallpaper.WallpaperParsing
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -21,7 +27,14 @@ internal class WallpaperStore(private val dir: File?) {
         val rejected: List<String> = emptyList(),
         val configKey: String? = null,
         val pending: Boolean = false,
-    )
+        val targetPending: Boolean = false,
+        val wifiOnly: Boolean? = null,
+        val appliedTarget: WallpaperTarget? = null,
+        val imageCached: Boolean = false,
+        val wallpaperIdentity: String? = null,
+    ) {
+        val hasPending get() = pending || targetPending
+    }
 
     data class SourceBlock(val until: Long, val startedAt: Long? = null) {
         fun activeUntil(now: Long): Long? {
@@ -39,6 +52,46 @@ internal class WallpaperStore(private val dir: File?) {
     private val pools = mutableMapOf<Pair<WallpaperSource, WallpaperStyle>, WallpaperPool>()
 
     private val stateFile get() = dir?.let { File(it, "state.json") }
+    private val currentImage get() = dir?.let { File(it, "current.jpg") }
+
+    fun loadCurrentImage(): Bitmap? = try {
+        currentImage?.takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) }
+    } catch (_: Exception) {
+        null
+    } catch (_: OutOfMemoryError) {
+        null
+    }
+
+    fun saveCurrentImage(bitmap: Bitmap): Boolean {
+        val file = currentImage ?: return false
+        val parent = file.absoluteFile.parentFile ?: return false
+        fun save(): Boolean {
+            if (!parent.isDirectory && !parent.mkdirs()) return false
+            val temp = File.createTempFile("current", ".tmp", parent)
+            try {
+                FileOutputStream(temp).use { out ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)) return false
+                    out.fd.sync()
+                }
+                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                return true
+            } finally {
+                if (temp.exists()) temp.delete()
+            }
+        }
+        val saved = try {
+            save()
+        } catch (_: Exception) {
+            false
+        } catch (_: OutOfMemoryError) {
+            false
+        }
+        if (!saved) {
+            // The snapshot also marks the cache invalid if the old file cannot be removed.
+            try { file.delete() } catch (_: SecurityException) { }
+        }
+        return saved
+    }
 
     fun load(): Snapshot {
         val file = stateFile?.takeIf { it.isFile } ?: return Snapshot()
@@ -61,6 +114,11 @@ internal class WallpaperStore(private val dir: File?) {
                 rejected = parseStrings(root.optJSONArray("rejected")),
                 configKey = root.nullableString("configKey"),
                 pending = root.optBoolean("pending"),
+                targetPending = root.optBoolean("targetPending"),
+                wifiOnly = root.optBoolean("wifiOnly").takeIf { root.has("wifiOnly") },
+                appliedTarget = WallpaperTarget.entries.firstOrNull { it.name == root.optString("appliedTarget") },
+                imageCached = root.optBoolean("imageCached"),
+                wallpaperIdentity = root.nullableString("wallpaperIdentity"),
             )
         } catch (_: Exception) {
             Snapshot()
@@ -93,6 +151,11 @@ internal class WallpaperStore(private val dir: File?) {
             root.put("rejected", JSONArray(snapshot.rejected))
             snapshot.configKey?.let { root.put("configKey", it) }
             root.put("pending", snapshot.pending)
+            root.put("targetPending", snapshot.targetPending)
+            snapshot.wifiOnly?.let { root.put("wifiOnly", it) }
+            snapshot.appliedTarget?.let { root.put("appliedTarget", it.name) }
+            root.put("imageCached", snapshot.imageCached)
+            snapshot.wallpaperIdentity?.let { root.put("wallpaperIdentity", it) }
             writeFileAtomically(file, root.toString().toByteArray())
         } catch (_: Exception) {
             // A full or read-only disk keeps the in-memory state.

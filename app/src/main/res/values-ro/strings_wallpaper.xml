@@ -9,7 +9,7 @@
     <string name="wp_next_image">Următoarea imagine</string>
     <string name="wp_working">Se lucrează…</string>
     <string name="wp_your_search">Căutarea ta</string>
-    <string name="wp_apply_to">Se aplică la</string>
+    <string name="wp_apply_to">Unde apare imaginea</string>
     <string name="wp_wifi_only">Doar pe Wi-Fi</string>
     <string name="wp_no_image">Nicio imagine încă</string>
     <string name="wp_credit_title">Titlu</string>
@@ -19,7 +19,7 @@
     <string name="wp_no_folder">Niciun folder ales</string>
     <string name="wp_target_home">Ecran de pornire</string>
     <string name="wp_target_lock">Ecran de blocare</string>
-    <string name="wp_target_both">Ambele</string>
+    <string name="wp_target_both">Ambele, aceeași imagine</string>
     <string name="wp_source_commons">Wikimedia Commons</string>
     <string name="wp_source_commons_desc">Fotografii gratuite de la Wikimedia Commons</string>
     <string name="wp_source_openverse">Openverse</string>

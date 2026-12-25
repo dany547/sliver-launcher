@@ -2,17 +2,21 @@ package app.sliver.launcher
 
 import android.app.Application
 import app.sliver.core.model.AppEntry
+import app.sliver.launcher.data.AndroidWeatherLocation
 import app.sliver.launcher.data.AppRepository
 import app.sliver.launcher.data.AppSource
+import app.sliver.launcher.data.AutomaticPlaceLocator
 import app.sliver.launcher.data.ConfigStore
 import app.sliver.launcher.data.DeviceStats
 import app.sliver.launcher.data.LaunchHistory
+import app.sliver.launcher.data.PlaceLocator
 import app.sliver.launcher.data.WallpaperChanger
 import app.sliver.launcher.data.WeatherRepository
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -33,6 +37,21 @@ class SliverApp : Application() {
     var weatherRepository: WeatherRepository
         get() = weatherReplacement ?: defaultWeather
         set(value) { weatherReplacement = value }
+
+    internal val autoLocationOptIns = MutableStateFlow(0)
+
+    private val defaultPlaceLocator by lazy {
+        AutomaticPlaceLocator(
+            AndroidWeatherLocation(this),
+            weather = { configStore.config.value?.weather },
+            update = { transform -> configStore.update { it.copy(weather = transform(it.weather)) } },
+            fallbackName = { getString(R.string.weather_current_location) },
+        )
+    }
+    private var placeLocatorReplacement: PlaceLocator? = null
+    var placeLocator: PlaceLocator
+        get() = placeLocatorReplacement ?: defaultPlaceLocator
+        set(value) { placeLocatorReplacement = value }
 
     private val defaultLaunchHistory by lazy {
         LaunchHistory(File(filesDir, LaunchHistory.FILE_NAME), scope, configStore.config)

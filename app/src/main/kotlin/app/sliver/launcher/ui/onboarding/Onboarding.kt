@@ -100,6 +100,7 @@ import app.sliver.core.gesture.Trigger
 import app.sliver.core.gesture.Zone
 import app.sliver.core.gesture.actionFor
 import app.sliver.core.model.AppEntry
+import app.sliver.core.weather.choosePlace
 import app.sliver.launcher.R
 import app.sliver.launcher.SliverApp
 import app.sliver.launcher.system.isDefaultHome
@@ -725,7 +726,7 @@ private fun WeatherStep(config: LauncherConfig, host: SettingsHost) {
                                 modifier = Modifier.fillMaxWidth()) {
                                 actions.advance {
                                     searchState.cancelSearch()
-                                    host.edit { it.copy(weather = it.weather.copy(visible = true, place = place)) }
+                                    host.edit { it.copy(weather = it.weather.copy(visible = true).choosePlace(place)) }
                                 }
                             }
                         }

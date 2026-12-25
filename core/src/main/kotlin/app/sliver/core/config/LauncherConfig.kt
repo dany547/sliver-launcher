@@ -44,7 +44,8 @@ import kotlinx.serialization.Serializable
     val drawer: DrawerConfig? = null)
 @Serializable data class Place(val name: String, val latitude: Double, val longitude: Double)
 @Serializable data class WeatherConfig(val visible: Boolean = true, val place: Place? = null,
-    val unit: TemperatureUnit = TemperatureUnit.CELSIUS)
+    val unit: TemperatureUnit = TemperatureUnit.CELSIUS,
+    val auto: Boolean = false, val places: List<Place> = emptyList())
 @Serializable data class TopRowConfig(val mode: TopRowMode = TopRowMode.OFF, val count: Int = 5)
 @Serializable data class AppOverride(val key: AppKey, val label: String? = null, val glyph: String? = null)
 enum class WallpaperSource { COMMONS, OPENVERSE, MET, FOLDER, GENERATED }

@@ -1,4 +1,5 @@
 <resources>
+    <string name="weather_current_location">Current location</string>
     <string name="weather_clear">Clear</string>
     <string name="weather_mainly_clear">Mainly clear</string>
     <string name="weather_partly_cloudy">Partly cloudy</string>
@@ -24,6 +25,11 @@
     <string name="weather_thunderstorm">Thunderstorm</string>
     <string name="weather_thunderstorm_hail">Thunderstorm with hail</string>
     <string name="weather_a11y">%1$s, %2$s, high %3$s, low %4$s.</string>
+    <string name="forecast_open">Open 5-day forecast</string>
+    <string name="forecast_today">Today</string>
+    <string name="forecast_updated">Updated %1$s</string>
+    <string name="forecast_retry">Retry</string>
+    <string name="forecast_unavailable">Weather is not available right now.</string>
     <plurals name="weather_degrees">
         <item quantity="one">%d degree</item>
         <item quantity="other">%d degrees</item>

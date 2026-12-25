@@ -1,18 +1,26 @@
 package app.sliver.launcher
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.lifecycle.ViewModelProvider
 import app.sliver.core.config.LauncherConfig
 import app.sliver.core.config.Place
 import app.sliver.core.config.TemperatureUnit
 import app.sliver.core.config.WeatherConfig
+import app.sliver.core.weather.ForecastDay
 import app.sliver.core.weather.Weather
 import app.sliver.launcher.data.HttpWeatherTransport
+import app.sliver.launcher.data.LocationStatus
+import app.sliver.launcher.data.PlaceLocator
 import app.sliver.launcher.data.WeatherRepository
 import app.sliver.launcher.data.WeatherState
 import app.sliver.launcher.data.WeatherTransport
+import app.sliver.launcher.ui.LauncherModel
+import app.sliver.launcher.ui.Screen
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
@@ -30,6 +38,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +55,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -117,7 +127,8 @@ class WeatherTest {
         assertTrue(url.contains("latitude=46.76667"))
         assertTrue(url.contains("longitude=23.6"))
         assertTrue(url.contains("current=temperature_2m,weather_code"))
-        assertTrue(url.contains("daily=temperature_2m_max,temperature_2m_min"))
+        assertTrue(url.contains("&daily=weather_code,temperature_2m_max,temperature_2m_min&"))
+        assertTrue(url.contains("forecast_days=5"))
         assertTrue(url.contains("timezone=auto"))
         assertTrue(url.contains("temperature_unit=celsius"))
         assertTrue(file.isFile)
@@ -131,6 +142,77 @@ class WeatherTest {
         assertEquals(place, reloaded.state.value.place)
         assertEquals(Weather(7.0, 3, 9.0, 2.0, 1_000_000L), reloaded.state.value.weather)
         assertTrue(otherTransport.urls.isEmpty())
+    }
+
+    private val forecastDaysJson =
+        """{"utc_offset_seconds":7200,"current":{"temperature_2m":7.0,"weather_code":3},""" +
+            """"daily":{"time":["2026-01-05","2026-01-06","2026-01-07"],"weather_code":[3,61,"1"],""" +
+            """"temperature_2m_max":[9.0,11.0,8.0],"temperature_2m_min":[2.0,4.0,1.0]}}"""
+
+    @Test
+    fun forecastDaysAndOffsetAreCachedAndReloaded() = runBlocking {
+        val file = File(temp.root, "weather-days.json")
+        val clock = Clock()
+        val repository = WeatherRepository(file, FakeTransport { forecastDaysJson }, clock::now)
+
+        repository.refresh(place)
+
+        val weather = repository.state.value.weather!!
+        assertEquals(7_200, weather.utcOffsetSeconds)
+        assertEquals(
+            listOf(
+                ForecastDay("2026-01-05", 3, 9.0, 2.0),
+                ForecastDay("2026-01-06", 61, 11.0, 4.0),
+            ),
+            weather.days,
+        )
+        assertTrue(file.readText().contains("2026-01-06"))
+        assertTrue(file.readText().contains("7200"))
+
+        val failingTransport = FakeTransport { null }
+        val reloaded = WeatherRepository(file, failingTransport, clock::now)
+        clock.value += 60_000L
+        reloaded.refresh(place)
+        assertTrue(failingTransport.urls.isEmpty())
+        assertEquals(weather, reloaded.state.value.weather)
+    }
+
+    @Test
+    fun oldCacheWithoutDaysStaysUsableAndBadCachedDaysAreSkipped() = runBlocking {
+        val file = File(temp.root, "weather-old.json")
+        val clock = Clock()
+        file.writeText(
+            """{"entries":[{"place":{"name":"Cluj-Napoca, Cluj, Romania","latitude":46.76667,"longitude":23.6},""" +
+                """"attemptedAt":1000000,"succeeded":true,"weather":{"temperature":7.0,"code":3,"high":9.0,"low":2.0,""" +
+                """"fetchedAt":1000000,"utcOffsetSeconds":7200,"days":[""" +
+                """{"date":"2026-01-05","code":3,"high":9.0,"low":2.0},""" +
+                """{"date":"2026-01-06","code":42,"high":11.0,"low":4.0},""" +
+                """{"date":"2026-02-30","code":1,"high":8.0,"low":1.0}]}}]}""",
+        )
+        val transport = FakeTransport { forecastDaysJson }
+        val repository = WeatherRepository(file, transport, clock::now)
+
+        repository.refresh(place)
+
+        assertTrue(transport.urls.isEmpty())
+        val weather = repository.state.value.weather!!
+        assertEquals(7.0, weather.temperature, 0.0)
+        assertEquals(7_200, weather.utcOffsetSeconds)
+        assertEquals(listOf(ForecastDay("2026-01-05", 3, 9.0, 2.0)), weather.days)
+    }
+
+    @Test
+    fun cacheWithoutAnyDaysFieldLoadsWithEmptyDays() = runBlocking {
+        val file = File(temp.root, "weather-nodays.json")
+        val clock = Clock()
+        file.writeText(
+            """{"entries":[{"place":{"name":"Cluj-Napoca, Cluj, Romania","latitude":46.76667,"longitude":23.6},""" +
+                """"attemptedAt":1000000,"succeeded":true,"weather":{"temperature":7.0,"code":3,"high":9.0,"low":2.0,""" +
+                """"fetchedAt":1000000}}]}""",
+        )
+        val repository = WeatherRepository(file, FakeTransport { forecastDaysJson }, clock::now)
+        repository.refresh(place)
+        assertEquals(Weather(7.0, 3, 9.0, 2.0, 1_000_000L), repository.state.value.weather)
     }
 
     @Test
@@ -505,6 +587,105 @@ class WeatherTest {
             assertTrue(transport.urls.isEmpty())
         } finally {
             loader.close()
+        }
+    }
+
+    private class FakeLocator(private val hold: Boolean = false) : PlaceLocator {
+        override val status = MutableStateFlow(LocationStatus.IDLE)
+        val calls = AtomicInteger()
+        val cancellations = AtomicInteger()
+        override suspend fun refresh(force: Boolean) {
+            calls.incrementAndGet()
+            if (hold) try { awaitCancellation() } finally { cancellations.incrementAndGet() }
+        }
+    }
+
+    @Test
+    fun locationPermissionIsOptionalAndCoarseOnly() {
+        val info = sliver().packageManager.getPackageInfo(
+            sliver().packageName, PackageManager.GET_PERMISSIONS or PackageManager.GET_CONFIGURATIONS,
+        )
+        val locationPermissions = info.requestedPermissions.orEmpty().filter { it.endsWith("_LOCATION") }
+        assertEquals(listOf(Manifest.permission.ACCESS_COARSE_LOCATION), locationPermissions)
+        val locationFeatures = info.reqFeatures.orEmpty().filter { it.name?.startsWith("android.hardware.location") == true }
+        assertTrue(locationFeatures.none { it.flags and android.content.pm.FeatureInfo.FLAG_REQUIRED != 0 })
+    }
+
+    @Test
+    fun autoLocationIsOptInAndDenialDoesNotPromptAgainOnRecreation() {
+        val permission = Manifest.permission.ACCESS_COARSE_LOCATION
+        shadowOf(sliver()).denyPermissions(permission)
+        startHome(weatherConfig(place = null)).use { controller ->
+            compose.awaitTag("home")
+            val activity = controller.get()
+            assertNull(shadowOf(activity).lastRequestedPermission)
+            activity.setAutoLocation(true)
+            val request = shadowOf(activity).lastRequestedPermission
+            assertEquals(listOf(permission), request.requestedPermissions.toList())
+            assertFalse(sliver().configStore.config.value!!.weather.auto)
+            controller.recreate()
+            val recreated = controller.get()
+            assertNull(shadowOf(recreated).lastRequestedPermission)
+            recreated.onRequestPermissionsResult(request.requestCode, arrayOf(permission), intArrayOf(PackageManager.PERMISSION_DENIED))
+            assertEquals(LocationStatus.NO_PERMISSION, sliver().placeLocator.status.value)
+            assertFalse(sliver().configStore.config.value!!.weather.auto)
+            assertNull(shadowOf(recreated).lastRequestedPermission)
+        }
+    }
+
+    @Test
+    fun grantAfterRecreationEnablesAndRefreshesWithNoActivePlace() {
+        val permission = Manifest.permission.ACCESS_COARSE_LOCATION
+        shadowOf(sliver()).denyPermissions(permission)
+        val locator = FakeLocator()
+        sliver().placeLocator = locator
+        startHome(weatherConfig(place = null)).use { controller ->
+            compose.awaitTag("home")
+            val activity = controller.get()
+            activity.setAutoLocation(true)
+            val request = shadowOf(activity).lastRequestedPermission
+            controller.recreate()
+            shadowOf(sliver()).grantPermissions(permission)
+            controller.get().onRequestPermissionsResult(request.requestCode, arrayOf(permission), intArrayOf(PackageManager.PERMISSION_GRANTED))
+            compose.waitUntil(5_000) { locator.calls.get() == 1 }
+            assertTrue(sliver().configStore.config.value!!.weather.auto)
+        }
+    }
+
+    @Test
+    fun disablingAutoKeepsActivePlaceAndCancelsDetection() {
+        val locator = FakeLocator(hold = true)
+        sliver().placeLocator = locator
+        sliver().weatherRepository = FakeRepository(MutableStateFlow(WeatherState(place, null)))
+        val config = weatherConfig().let { it.copy(weather = it.weather.copy(auto = true)) }
+        startHome(config).use { controller ->
+            compose.waitUntil(5_000) { locator.calls.get() == 1 }
+            controller.get().setAutoLocation(false)
+            compose.waitUntil(5_000) { locator.cancellations.get() == 1 }
+            val weather = sliver().configStore.config.value!!.weather
+            assertFalse(weather.auto)
+            assertEquals(place, weather.place)
+        }
+    }
+
+    @Test
+    fun detectionRunsOnHomeAndSettingsAndCancelsWhenLeavingOrStopped() {
+        val locator = FakeLocator(hold = true)
+        sliver().placeLocator = locator
+        val config = LauncherConfig(weather = WeatherConfig(auto = true))
+        startHome(config).use { controller ->
+            compose.waitUntil(5_000) { locator.calls.get() == 1 }
+            val model = ViewModelProvider(controller.get())[LauncherModel::class.java]
+            model.screen = Screen.DRAWER
+            compose.waitUntil(5_000) { locator.cancellations.get() == 1 }
+            assertEquals(1, locator.calls.get())
+            model.screen = Screen.SETTINGS
+            compose.waitUntil(5_000) { locator.calls.get() == 2 }
+            controller.pause().stop()
+            compose.waitUntil(5_000) { locator.cancellations.get() == 2 }
+            assertEquals(2, locator.calls.get())
+            controller.restart().start().resume().visible()
+            compose.waitUntil(5_000) { locator.calls.get() == 3 }
         }
     }
 

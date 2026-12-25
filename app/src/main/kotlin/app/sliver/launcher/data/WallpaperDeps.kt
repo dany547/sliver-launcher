@@ -1,5 +1,6 @@
 package app.sliver.launcher.data
 
+import android.app.WallpaperManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -34,6 +35,7 @@ data class WallpaperDeps(
     val systemDark: () -> Boolean,
     val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     val random: Random = Random.Default,
+    val wallpaperIdentity: (() -> String?)? = null,
 ) {
     companion object {
         fun system(context: Context): WallpaperDeps {
@@ -53,6 +55,12 @@ data class WallpaperDeps(
                     mode == Configuration.UI_MODE_NIGHT_YES
                 },
                 dispatcher = Dispatchers.IO,
+                wallpaperIdentity = {
+                    val manager = WallpaperManager.getInstance(app)
+                    val home = manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM)
+                    val lock = manager.getWallpaperId(WallpaperManager.FLAG_LOCK)
+                    "$home:$lock".takeIf { home > 0 || lock > 0 }
+                },
             )
         }
 

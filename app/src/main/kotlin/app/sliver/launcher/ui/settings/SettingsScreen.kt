@@ -25,6 +25,7 @@ interface SettingsHost {
     fun back()
     fun requestUnlock()
     fun setRequireAuth(required: Boolean)
+    fun setAutoLocation(enabled: Boolean)
     fun chooseHomeApp()
     fun openAccessibilitySettings()
     fun openOwnAppInfo()

@@ -29,6 +29,17 @@
     <string name="set_unit_celsius">Celsius</string>
     <string name="set_unit_fahrenheit">Fahrenheit</string>
     <string name="set_weather_attribution">Weather data by Open-Meteo.com</string>
+    <string name="set_auto_location">Automatic location</string>
+    <string name="set_auto_location_summary">Approximate, only while Sliver is on screen</string>
+    <string name="set_location_working">Finding your location…</string>
+    <string name="set_location_no_permission">Location permission is needed for automatic location.</string>
+    <string name="set_location_off">Location is turned off. Turn it on to use automatic location.</string>
+    <string name="set_location_unavailable">Location is unavailable right now.</string>
+    <string name="set_locations">Locations</string>
+    <string name="set_current_city">Current city</string>
+    <string name="set_delete_place">Delete %1$s</string>
+    <string name="set_move_place_up">Move %1$s up</string>
+    <string name="set_move_place_down">Move %1$s down</string>
     <string name="set_device_stats">Device stats</string>
     <string name="set_stat_battery">Battery</string>
     <string name="set_stat_memory">Memory</string>

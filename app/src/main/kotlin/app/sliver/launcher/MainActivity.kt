@@ -1,5 +1,6 @@
 package app.sliver.launcher
 
+import android.Manifest
 import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
@@ -60,6 +61,8 @@ import app.sliver.core.config.WallpaperSource
 import app.sliver.core.gesture.Action
 import app.sliver.core.model.AppEntry
 import app.sliver.core.model.AppKey
+import app.sliver.launcher.data.AutomaticPlaceLocator
+import app.sliver.launcher.data.hasWeatherLocationPermission
 import app.sliver.launcher.system.ActionRunner
 import app.sliver.launcher.system.HiddenAuth
 import app.sliver.launcher.system.HomeRole
@@ -73,6 +76,8 @@ import app.sliver.launcher.ui.Route
 import app.sliver.launcher.ui.Screen
 import app.sliver.launcher.ui.common.AppActions
 import app.sliver.launcher.ui.drawer.AppDrawer
+import app.sliver.launcher.ui.home.AutoWeatherLocation
+import app.sliver.launcher.ui.home.ForecastScreen
 import app.sliver.launcher.ui.home.HomeScreen
 import app.sliver.launcher.ui.onboarding.OnboardingScreen
 import app.sliver.launcher.ui.settings.SettingsHost
@@ -83,6 +88,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+private const val LOCATION_PERMISSION_REQUEST = "locationPermissionRequest"
 
 class MainActivity : FragmentActivity(), AppActions, SettingsHost {
     private val model: LauncherModel by viewModels()
@@ -105,6 +112,15 @@ class MainActivity : FragmentActivity(), AppActions, SettingsHost {
         uri?.let(::onWallpaperFolderPicked)
     }
 
+    // Null means no dialog is outstanding; false means the user switched off while it was open.
+    private var locationPermissionRequest: Boolean? = null
+    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val enable = locationPermissionRequest == true
+        locationPermissionRequest = null
+        val allowed = granted && hasWeatherLocationPermission()
+        if (enable) applyAutoLocation(allowed, denied = !allowed)
+    }
+
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != Intent.ACTION_SCREEN_OFF || !watchingScreenOff) return
@@ -118,11 +134,19 @@ class MainActivity : FragmentActivity(), AppActions, SettingsHost {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState?.containsKey(LOCATION_PERMISSION_REQUEST) == true) {
+            locationPermissionRequest = savedInstanceState.getBoolean(LOCATION_PERMISSION_REQUEST)
+        }
         // HiddenAuth and the ViewModel keep a request only across configuration changes.
         auth = HiddenAuth(this, ::onAuthResult)
         runner = ActionRunner(this)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         setContent { Content() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        locationPermissionRequest?.let { outState.putBoolean(LOCATION_PERMISSION_REQUEST, it) }
     }
 
     @Composable
@@ -153,6 +177,8 @@ class MainActivity : FragmentActivity(), AppActions, SettingsHost {
             if (lockedRoute) model.closeSensitiveSettings(requireAuth)
         }
 
+        if (!showGuide && screen == Screen.SETTINGS && !lockedRoute) AutoWeatherLocation(config)
+
         SliverTheme(config.style) {
             val lightBackground = if (screen == Screen.HOME) darkText else !config.style.isDark()
             SideEffect {
@@ -174,7 +200,11 @@ class MainActivity : FragmentActivity(), AppActions, SettingsHost {
                         }
                     } else when (screen) {
                         Screen.ONBOARDING -> Unit
-                        Screen.HOME -> HomeScreen(apps, config, darkText, this, ::perform)
+                        Screen.HOME -> HomeScreen(
+                            apps, config, darkText, this, ::perform,
+                            onOpenForecast = { model.screen = Screen.FORECAST },
+                        )
+                        Screen.FORECAST -> ForecastScreen(config) { model.home() }
                         Screen.DRAWER, Screen.HIDDEN -> key(screen) {
                             AppDrawer(
                                 apps, config,
@@ -519,6 +549,30 @@ class MainActivity : FragmentActivity(), AppActions, SettingsHost {
     override fun setRequireAuth(required: Boolean) {
         if (required) request(Destination.ENABLE_AUTH)
         else edit { it.copy(hidden = it.hidden.copy(requireAuth = false)) }
+    }
+
+    override fun setAutoLocation(enabled: Boolean) {
+        if (!enabled) {
+            if (locationPermissionRequest != null) locationPermissionRequest = false
+            applyAutoLocation(false)
+        } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            when {
+                locationPermissionRequest != null -> locationPermissionRequest = true
+                hasWeatherLocationPermission() -> applyAutoLocation(true)
+                else -> {
+                    locationPermissionRequest = true
+                    // Android suppresses the dialog after permanent denial. Never request on resume.
+                    locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
+            }
+        }
+    }
+
+    private fun applyAutoLocation(enabled: Boolean, denied: Boolean = false) {
+        val app = application as SliverApp
+        (app.placeLocator as? AutomaticPlaceLocator)?.consentChanged(denied)
+        edit { it.copy(weather = it.weather.copy(auto = enabled)) }
+        if (enabled) app.autoLocationOptIns.value++
     }
 
     override fun chooseHomeApp() = openSystemSettings {
