@@ -1,0 +1,15 @@
+<resources>
+    <string name="has_notifications">are notificări</string>
+    <string name="notification_service_name">Puncte de notificare Sliver</string>
+    <string name="category_games">Jocuri</string>
+    <string name="category_audio">Audio</string>
+    <string name="category_video">Video</string>
+    <string name="category_images">Imagini</string>
+    <string name="category_social">Social</string>
+    <string name="category_news">Știri</string>
+    <string name="category_maps">Hărți</string>
+    <string name="category_productivity">Productivitate</string>
+    <string name="category_accessibility">Accesibilitate</string>
+    <string name="category_other">Altele</string>
+    <string name="letter_index">Index de litere, %1$s</string>
+</resources>

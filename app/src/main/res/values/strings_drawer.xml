@@ -1,0 +1,15 @@
+<resources>
+    <string name="has_notifications">has notifications</string>
+    <string name="notification_service_name">Sliver notification dots</string>
+    <string name="category_games">Games</string>
+    <string name="category_audio">Audio</string>
+    <string name="category_video">Video</string>
+    <string name="category_images">Images</string>
+    <string name="category_social">Social</string>
+    <string name="category_news">News</string>
+    <string name="category_maps">Maps</string>
+    <string name="category_productivity">Productivity</string>
+    <string name="category_accessibility">Accessibility</string>
+    <string name="category_other">Other</string>
+    <string name="letter_index">Letter index, %1$s</string>
+</resources>

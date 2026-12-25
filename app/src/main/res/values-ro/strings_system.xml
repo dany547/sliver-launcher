@@ -1,0 +1,4 @@
+<resources>
+    <string name="hidden_auth_title">Confirmă-ți identitatea</string>
+    <string name="hidden_auth_no_screen_lock">Configurează blocarea ecranului în setările Android pentru a folosi autentificarea la accesarea aplicațiilor ascunse.</string>
+</resources>

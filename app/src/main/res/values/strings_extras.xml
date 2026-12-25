@@ -1,0 +1,40 @@
+<resources>
+    <string name="weather_clear">Clear</string>
+    <string name="weather_mainly_clear">Mainly clear</string>
+    <string name="weather_partly_cloudy">Partly cloudy</string>
+    <string name="weather_cloudy">Cloudy</string>
+    <string name="weather_fog">Fog</string>
+    <string name="weather_rime_fog">Rime fog</string>
+    <string name="weather_light_drizzle">Light drizzle</string>
+    <string name="weather_drizzle">Drizzle</string>
+    <string name="weather_dense_drizzle">Dense drizzle</string>
+    <string name="weather_freezing_drizzle">Freezing drizzle</string>
+    <string name="weather_light_rain">Light rain</string>
+    <string name="weather_rain">Rain</string>
+    <string name="weather_heavy_rain">Heavy rain</string>
+    <string name="weather_freezing_rain">Freezing rain</string>
+    <string name="weather_light_snow">Light snow</string>
+    <string name="weather_snow">Snow</string>
+    <string name="weather_heavy_snow">Heavy snow</string>
+    <string name="weather_snow_grains">Snow grains</string>
+    <string name="weather_rain_showers">Rain showers</string>
+    <string name="weather_heavy_showers">Heavy showers</string>
+    <string name="weather_snow_showers">Snow showers</string>
+    <string name="weather_heavy_snow_showers">Heavy snow showers</string>
+    <string name="weather_thunderstorm">Thunderstorm</string>
+    <string name="weather_thunderstorm_hail">Thunderstorm with hail</string>
+    <string name="weather_a11y">%1$s, %2$s, high %3$s, low %4$s.</string>
+    <plurals name="weather_degrees">
+        <item quantity="one">%d degree</item>
+        <item quantity="other">%d degrees</item>
+    </plurals>
+
+    <string name="stat_battery">Battery %1$s</string>
+    <string name="stat_memory">RAM %1$s free</string>
+    <string name="stat_storage">Storage %1$s free</string>
+    <string name="stat_uptime">Up %1$s</string>
+    <string name="stat_unit_days">d</string>
+    <string name="stat_unit_hours">h</string>
+    <string name="stat_unit_minutes">m</string>
+    <string name="stats_a11y">Device stats: %1$s</string>
+</resources>

@@ -1,0 +1,36 @@
+<resources>
+    <string name="onboarding_skip">Sari peste</string>
+    <string name="onboarding_continue">Continuă</string>
+    <string name="onboarding_start">Începe</string>
+    <string name="onboarding_done">Gata</string>
+    <string name="onboarding_progress_label">Pasul %1$d din %2$d</string>
+    <string name="onboarding_launcher_title">Aplicația de pornire</string>
+    <string name="onboarding_launcher_text">Alege Sliver drept aplicație de pornire, ca să se deschidă când revii pe ecranul principal.</string>
+    <string name="onboarding_launcher_action">Alege aplicația de pornire</string>
+    <string name="onboarding_style_title">Alege un stil</string>
+    <string name="onboarding_style_text">Atinge un stil ca să-l încerci acum. Poți schimba orice mai târziu.</string>
+    <string name="onboarding_style_preview">Previzualizare stil</string>
+    <string name="onboarding_weather_title">Orașul pentru vreme</string>
+    <string name="onboarding_weather_text">Caută un oraș și alege-l din listă, fără acces la locație.</string>
+    <string name="onboarding_weather_current">Oraș ales: %1$s</string>
+    <string name="onboarding_weather_city">Oraș</string>
+    <string name="onboarding_weather_search">Caută</string>
+    <string name="onboarding_weather_searching">Se caută…</string>
+    <string name="onboarding_weather_failed">Căutarea nu a reușit. Verifică conexiunea și încearcă din nou.</string>
+    <string name="onboarding_weather_none">Nu am găsit niciun oraș.</string>
+    <string name="onboarding_lock_title">Blocare la două atingeri</string>
+    <string name="onboarding_lock_text">Android cere Accesibilitate ca să blocheze ecranul fără să dezactiveze amprenta, iar Sliver nu poate citi ecranul.</string>
+    <string name="onboarding_lock_action">Deschide Accesibilitate</string>
+    <string name="onboarding_dots_title">Puncte pentru notificări</string>
+    <string name="onboarding_dots_text">Arată un punct discret pe aplicațiile cu notificări, fără să le citească conținutul.</string>
+    <string name="onboarding_dots_action">Pornește</string>
+    <string name="onboarding_dots_open">Deschide Acces la notificări</string>
+    <string name="onboarding_back">Înapoi</string>
+    <string name="onboarding_enable_service">În setările Android, activează „%1$s”.</string>
+    <string name="onboarding_gestures_title">Gesturi</string>
+    <string name="onboarding_gestures_text">Gesturile de pe ecranul principal. Le poți schimba oricând din Setări.</string>
+    <string name="onboarding_gesture_swipe_up">Glisare în sus</string>
+    <string name="onboarding_gesture_swipe_down">Glisare în jos</string>
+    <string name="onboarding_gesture_hold">Apăsare lungă</string>
+    <string name="onboarding_gesture_clock">Apăsare lungă pe ceas</string>
+</resources>

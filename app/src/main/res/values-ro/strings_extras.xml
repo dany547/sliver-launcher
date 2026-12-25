@@ -1,0 +1,41 @@
+<resources>
+    <string name="weather_clear">Senin</string>
+    <string name="weather_mainly_clear">Aproape senin</string>
+    <string name="weather_partly_cloudy">Parțial noros</string>
+    <string name="weather_cloudy">Noros</string>
+    <string name="weather_fog">Ceață</string>
+    <string name="weather_rime_fog">Ceață cu chiciură</string>
+    <string name="weather_light_drizzle">Burniță ușoară</string>
+    <string name="weather_drizzle">Burniță</string>
+    <string name="weather_dense_drizzle">Burniță densă</string>
+    <string name="weather_freezing_drizzle">Burniță înghețată</string>
+    <string name="weather_light_rain">Ploaie ușoară</string>
+    <string name="weather_rain">Ploaie</string>
+    <string name="weather_heavy_rain">Ploaie abundentă</string>
+    <string name="weather_freezing_rain">Ploaie înghețată</string>
+    <string name="weather_light_snow">Ninsoare ușoară</string>
+    <string name="weather_snow">Ninsoare</string>
+    <string name="weather_heavy_snow">Ninsoare abundentă</string>
+    <string name="weather_snow_grains">Grăunțe de zăpadă</string>
+    <string name="weather_rain_showers">Averse de ploaie</string>
+    <string name="weather_heavy_showers">Averse puternice</string>
+    <string name="weather_snow_showers">Averse de zăpadă</string>
+    <string name="weather_heavy_snow_showers">Averse puternice de zăpadă</string>
+    <string name="weather_thunderstorm">Furtună</string>
+    <string name="weather_thunderstorm_hail">Furtună cu grindină</string>
+    <string name="weather_a11y">%1$s, %2$s, maximă %3$s, minimă %4$s.</string>
+    <plurals name="weather_degrees">
+        <item quantity="one">%d grad</item>
+        <item quantity="few">%d grade</item>
+        <item quantity="other">%d de grade</item>
+    </plurals>
+
+    <string name="stat_battery">Baterie %1$s</string>
+    <string name="stat_memory">RAM %1$s liberi</string>
+    <string name="stat_storage">Stocare %1$s liberă</string>
+    <string name="stat_uptime">Pornit de %1$s</string>
+    <string name="stat_unit_days">z</string>
+    <string name="stat_unit_hours">h</string>
+    <string name="stat_unit_minutes">m</string>
+    <string name="stats_a11y">Statistici dispozitiv: %1$s</string>
+</resources>

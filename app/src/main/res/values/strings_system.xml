@@ -1,0 +1,4 @@
+<resources>
+    <string name="hidden_auth_title">Confirm your identity</string>
+    <string name="hidden_auth_no_screen_lock">Set a screen lock in Android settings to use authentication for hidden apps.</string>
+</resources>
