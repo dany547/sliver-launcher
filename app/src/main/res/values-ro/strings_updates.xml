@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="upd_title">Actualizări</string>
+    <string name="upd_available">%1$s disponibilă</string>
+    <string name="upd_mode_off">Oprit</string>
+    <string name="upd_mode_notify">Anunță-mă</string>
+    <string name="upd_mode_auto">Automat</string>
+    <string name="upd_mode_off_note">Sliver caută actualizări doar când apeși pe Verifică acum.</string>
+    <string name="upd_mode_notify_note">Sliver verifică o dată pe zi și te anunță când apare o versiune nouă.</string>
+    <string name="upd_mode_auto_note">Sliver descarcă actualizările pe Wi-Fi fără limită de date și le instalează când dispozitivul este inactiv.</string>
+    <string name="upd_mode_auto_old_note">În această versiune de Android, Automat funcționează ca Anunță-mă: Android îți cere să confirmi fiecare instalare.</string>
+    <string name="upd_installed">Versiunea instalată</string>
+    <string name="upd_check_now">Verifică acum</string>
+    <string name="upd_checking">Verificare…</string>
+    <string name="upd_up_to_date_checked">La zi · ultima verificare %1$s</string>
+    <string name="upd_not_checked">Nu a fost verificată încă</string>
+    <string name="upd_err_no_network">Fără conexiune. Încearcă din nou.</string>
+    <string name="upd_err_limit">Limita GitHub a fost atinsă. Încearcă mai târziu.</string>
+    <string name="upd_err_bad_release">Ultima versiune publicată nu poate fi folosită.</string>
+    <string name="upd_err_verify">Descărcarea nu a trecut verificarea.</string>
+    <string name="upd_err_not_allowed">Instalarea actualizărilor nu este permisă.</string>
+    <string name="upd_err_install">Instalarea a eșuat.</string>
+    <string name="upd_err_failed">Ceva nu a mers bine.</string>
+    <string name="upd_install">Instalează %1$s</string>
+    <string name="upd_installing">Se instalează…</string>
+    <string name="upd_downloading">Se descarcă · %1$d%% · %2$s</string>
+    <string name="upd_allow_install">Permite lui Sliver să instaleze actualizări</string>
+    <string name="upd_allow_install_summary">Necesar pentru instalarea actualizărilor</string>
+    <string name="upd_github">Vezi pe GitHub</string>
+    <string name="upd_home">Actualizare %1$s</string>
+    <string name="upd_open">Deschide Actualizări</string>
+</resources>

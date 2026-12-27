@@ -20,6 +20,8 @@ import app.sliver.launcher.data.WallpaperDeps
 import app.sliver.launcher.data.WallpaperFolder
 import app.sliver.launcher.data.WallpaperError
 import app.sliver.launcher.data.WallpaperResponse
+import app.sliver.launcher.data.UpdateState
+import app.sliver.launcher.data.Updater
 import app.sliver.launcher.data.WallpaperScreen
 import java.io.ByteArrayOutputStream
 import app.sliver.launcher.data.WallpaperTransport
@@ -29,6 +31,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -250,10 +253,10 @@ class WallpaperJobTest {
         assertFalse(pending())
     }
 
-    @Test fun packageVersionIs035() {
+    @Test fun packageVersionIs037() {
         val info = app.packageManager.getPackageInfo(app.packageName, 0)
-        assertEquals("0.3.5", info.versionName)
-        assertEquals(11L, info.longVersionCode)
+        assertEquals("0.3.7", info.versionName)
+        assertEquals(13L, info.longVersionCode)
     }
 
     @Test fun scheduledRunChangesAtMostOncePerDayAndRespectsEnabled() {
@@ -302,6 +305,36 @@ class WallpaperJobTest {
         clock += 86_400_000L
         run()
         assertEquals(2, sets.size)
+    }
+
+    @Test @Config(application = SliverApp::class)
+    fun sliverAppNotifiesUpdaterAndIsolatesItsFailure() {
+        val sliver = app as SliverApp
+        val enabled = CountDownLatch(1)
+        val updaterSeen = CountDownLatch(1)
+        val afterFailure = CountDownLatch(1)
+        sliver.wallpaperChanger = object : WallpaperChanger() {
+            override fun onConfigChanged(config: LauncherConfig) {
+                if (!config.folders) return
+                if (config.notificationDots) afterFailure.countDown() else enabled.countDown()
+            }
+        }
+        sliver.updater = object : Updater {
+            override val state = MutableStateFlow(UpdateState())
+            override fun check() = Unit
+            override fun install() = Unit
+            override fun canInstall(): Boolean = false
+            override fun confirmationShown() = Unit
+            override fun onConfigChanged(config: LauncherConfig) {
+                if (config.folders) updaterSeen.countDown()
+                throw IllegalStateException("updater failure")
+            }
+        }
+        runBlocking { sliver.configStore.update { it.copy(folders = true) } }
+        assertTrue(enabled.await(8, TimeUnit.SECONDS))
+        assertTrue(updaterSeen.await(8, TimeUnit.SECONDS))
+        runBlocking { sliver.configStore.update { it.copy(notificationDots = true) } }
+        assertTrue(afterFailure.await(8, TimeUnit.SECONDS))
     }
 
     @Test @Config(application = SliverApp::class)

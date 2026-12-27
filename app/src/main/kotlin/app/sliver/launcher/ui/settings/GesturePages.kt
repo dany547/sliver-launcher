@@ -31,11 +31,11 @@ import app.sliver.launcher.ui.common.zoneLabel
 
 private val Main = listOf(
     Gesture.TAP, Gesture.DOUBLE_TAP, Gesture.LONG_PRESS,
-    Gesture.SWIPE_UP, Gesture.SWIPE_DOWN,
+    Gesture.SWIPE_UP, Gesture.SWIPE_DOWN, Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT,
 )
-// Each list stays within seven rows; the first one also carries the Advanced row.
+// Extra holds only triple-tap and the two-finger gestures; every one-finger swipe is in Main.
 private val Extra = listOf(
-    Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT, Gesture.TRIPLE_TAP,
+    Gesture.TRIPLE_TAP,
     Gesture.TWO_FINGER_UP, Gesture.TWO_FINGER_DOWN, Gesture.TWO_FINGER_LEFT, Gesture.TWO_FINGER_RIGHT,
 )
 private val Vertical =
@@ -104,7 +104,7 @@ fun ZonePage(route: Route, config: LauncherConfig, apps: List<AppEntry>?, locked
             listOf(
                 Action.None, Action.OpenDrawer, Action.OpenSearch, Action.OpenHiddenDrawer,
                 Action.OpenNotifications, Action.LockScreen, Action.OpenSettings, Action.OpenClockApp,
-                Action.ToggleFlashlight,
+                Action.OpenCalendar, Action.ToggleFlashlight,
             ).forEach { action ->
                 MenuRow(actionLabel(action, apps, config)) { apply(current.trigger, action) }
             }

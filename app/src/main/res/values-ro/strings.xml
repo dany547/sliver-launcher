@@ -2,6 +2,7 @@
     <string name="drawer_title">Aplicații</string>
     <string name="open_drawer">Deschide aplicațiile</string>
     <string name="open_clock">Deschide ceasul</string>
+    <string name="open_calendar">Deschide calendarul</string>
     <string name="lock_action">Blochează ecranul</string>
     <string name="default_launcher_title">Aplicație de pornire implicită</string>
     <string name="lock_service_off">Serviciul de blocare este oprit.</string>

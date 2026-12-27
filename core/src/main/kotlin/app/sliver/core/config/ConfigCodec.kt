@@ -1,6 +1,10 @@
 package app.sliver.core.config
 
+import app.sliver.core.gesture.Action
 import app.sliver.core.gesture.Binding
+import app.sliver.core.gesture.Gesture
+import app.sliver.core.gesture.Trigger
+import app.sliver.core.gesture.Zone
 import app.sliver.core.weather.samePlace
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -13,13 +17,13 @@ import kotlinx.serialization.json.intOrNull
 
 object ConfigCodec {
     private const val FIRST_SCHEMA_VERSION = 1
-    private const val SUPPORTED_SCHEMA_VERSION = 2
+    private const val SUPPORTED_SCHEMA_VERSION = 3
 
     /**
      * Ordered migrations on the raw config object. Index i upgrades schema version i + 1
      * to i + 2; the next schema version adds its step here.
      */
-    private val migrations: List<(JsonObject) -> JsonObject> = listOf(::migrateV1ToV2)
+    private val migrations: List<(JsonObject) -> JsonObject> = listOf(::migrateV1ToV2, ::migrateV2ToV3)
 
     private val format = Json {
         ignoreUnknownKeys = true
@@ -100,6 +104,7 @@ object ConfigCodec {
             .withObjectOrDrop("weather")
             .withObjectOrDrop("topRow")
             .withObjectOrDrop("wallpaper")
+            .withObjectOrDrop("updates")
         result = result.mapObject("weather") { weather ->
             weather
                 .withBoolean("visible")
@@ -114,6 +119,7 @@ object ConfigCodec {
                 .withInt("count")
         }
         result = result.mapObject("wallpaper") { it.sanitizeWallpaper() }
+        result = result.mapObject("updates") { it.withEnumTolerant("mode", UpdateMode.entries) }
         result = result.withStatList()
 
         val bindings = result["bindings"]
@@ -149,6 +155,27 @@ object ConfigCodec {
             ))),
         )
         return JsonObject(source + ("wallpaper" to migrated))
+    }
+
+    /**
+     * v2 -> v3: tapping the date opens the calendar unless the saved bindings already set a
+     * DATE/TAP or HOME/TAP action (DATE inherits HOME). A missing bindings key uses the new default.
+     */
+    private fun migrateV2ToV3(source: JsonObject): JsonObject {
+        val bindings = source["bindings"] as? JsonArray ?: return source
+        val hasTap = bindings.any { element ->
+            val binding = try {
+                format.decodeFromJsonElement(Binding.serializer(), element)
+            } catch (_: Exception) {
+                null
+            }
+            binding?.trigger == Trigger(Zone.DATE, Gesture.TAP) ||
+                binding?.trigger == Trigger(Zone.HOME, Gesture.TAP)
+        }
+        if (hasTap) return source
+        val calendar = Binding(Trigger(Zone.DATE, Gesture.TAP), Action.OpenCalendar)
+        val added = format.encodeToJsonElement(Binding.serializer(), calendar)
+        return JsonObject(source + ("bindings" to JsonArray(bindings + added)))
     }
 
     private fun JsonObject.drawerEnums(): JsonObject =

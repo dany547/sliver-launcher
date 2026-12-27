@@ -16,7 +16,7 @@ enum class Page {
     DRAWER, DRAWER_ADVANCED, TOP_ROW,
     GESTURES, ZONE, ZONE_ADVANCED,
     HIDDEN, HIDDEN_APPS, HIDDEN_LOOK,
-    ACCESS, ABOUT;
+    ACCESS, UPDATES, ABOUT;
 
     /** Pages that exist only for hidden apps and need authentication when it is on. */
     val gated: Boolean get() = this == HIDDEN || this == HIDDEN_APPS || this == HIDDEN_LOOK

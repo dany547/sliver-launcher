@@ -45,6 +45,7 @@ import app.sliver.core.config.HorizontalAlign
 import app.sliver.core.config.LauncherConfig
 import app.sliver.core.config.Place
 import app.sliver.core.config.TemperatureUnit
+import app.sliver.core.config.UpdateMode
 import app.sliver.core.config.TextSpec
 import app.sliver.launcher.R
 import app.sliver.launcher.SliverApp
@@ -118,6 +119,35 @@ fun WeatherLine(
         spokenDegrees(lowValue),
     )
     val openLabel = stringResource(R.string.forecast_open)
+    PressableLine(line, sentence, openLabel, guard, onOpenForecast, config, darkText)
+}
+
+@Composable
+fun UpdateLine(
+    config: LauncherConfig,
+    darkText: Boolean,
+    guard: PressGuard,
+    onOpenUpdates: () -> Unit,
+) {
+    if (config.updates.mode == UpdateMode.OFF) return
+    val app = LocalContext.current.applicationContext as SliverApp
+    val updateState by app.updater.state.collectAsStateWithLifecycle()
+    val available = updateState.available ?: return
+    val line = stringResource(R.string.upd_home, available.versionName)
+    val openLabel = stringResource(R.string.upd_open)
+    PressableLine(line, line, openLabel, guard, onOpenUpdates, config, darkText)
+}
+
+@Composable
+private fun PressableLine(
+    text: String,
+    spoken: String,
+    clickLabel: String,
+    guard: PressGuard,
+    onOpen: () -> Unit,
+    config: LauncherConfig,
+    darkText: Boolean,
+) {
     val alignment = when (config.clock.align) {
         HorizontalAlign.START -> Alignment.TopStart
         HorizontalAlign.CENTER -> Alignment.TopCenter
@@ -126,12 +156,12 @@ fun WeatherLine(
     Layout(
         content = {
             Box(
-                Modifier.weatherPress(guard, openLabel, onOpenForecast),
+                Modifier.weatherPress(guard, clickLabel, onOpen),
                 contentAlignment = alignment,
             ) {
                 BasicText(
-                    line,
-                    Modifier.padding(vertical = 2.dp).semantics { contentDescription = sentence },
+                    text,
+                    Modifier.padding(vertical = 2.dp).semantics { contentDescription = spoken },
                     style = thinLineStyle(config, darkText, 15f),
                 )
             }

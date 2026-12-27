@@ -1,5 +1,6 @@
 package app.sliver.launcher.system
 
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.UserManager
 import android.provider.AlarmClock
+import android.provider.CalendarContract
 import androidx.annotation.MainThread
 import app.sliver.core.gesture.Action
 import app.sliver.core.model.AppKey
@@ -128,10 +130,32 @@ class ActionRunner(context: Context) : AutoCloseable {
                 context.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 Result.Done
             }
+            Action.OpenCalendar -> openCalendar()
             Action.ToggleFlashlight -> toggleFlashlight()
             is Action.LaunchApp -> launchApp(action.key)
         }
     } ?: Result.Failed
+
+    private fun openCalendar(): Result {
+        val data = CalendarContract.CONTENT_URI.buildUpon()
+            .appendPath("time")
+            .appendPath(System.currentTimeMillis().toString())
+            .build()
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, data).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            startCalendarFallback()
+        } catch (_: SecurityException) {
+            startCalendarFallback()
+        }
+        return Result.Done
+    }
+
+    private fun startCalendarFallback() {
+        val intent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
 
     private fun launchApp(key: AppKey): Result {
         val user = context.getSystemService(UserManager::class.java)?.getUserForSerialNumber(key.userSerial)

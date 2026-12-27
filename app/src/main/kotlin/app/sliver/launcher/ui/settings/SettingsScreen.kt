@@ -1,16 +1,21 @@
 package app.sliver.launcher.ui.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sliver.core.config.ConfigLimits
 import app.sliver.core.config.DrawerLayout
 import app.sliver.core.config.LauncherConfig
+import app.sliver.core.config.UpdateMode
 import app.sliver.core.config.WallpaperStyle
 import app.sliver.core.config.applyPreset
 import app.sliver.core.gesture.Zone
 import app.sliver.core.model.AppEntry
 import app.sliver.launcher.R
+import app.sliver.launcher.SliverApp
 import app.sliver.launcher.system.isDefaultHome
 import app.sliver.launcher.system.isLockServiceEnabled
 import app.sliver.launcher.system.isNotificationAccessEnabled
@@ -33,6 +38,7 @@ interface SettingsHost {
     fun startOnboarding()
     fun pickWallpaperFolder()
     fun openLink(url: String)
+    fun openUnknownAppSources() {}
 }
 
 @Composable
@@ -84,6 +90,7 @@ fun SettingsScreen(route: Route, config: LauncherConfig, apps: List<AppEntry>?, 
         Page.HIDDEN_APPS -> HiddenAppsPage(config, apps, host)
         Page.HIDDEN_LOOK -> HiddenLookPage(config, host)
         Page.ACCESS -> AccessPage(host)
+        Page.UPDATES -> UpdatesPage(config, host)
         Page.ABOUT -> AboutPage(host)
     }
 }
@@ -129,6 +136,18 @@ private fun MainPage(config: LauncherConfig, host: SettingsHost) {
             pluralStringResource(R.plurals.hidden_count, config.hidden.apps.size, config.hidden.apps.size),
         ) { host.open(Route(Page.HIDDEN)) }
         NavRow(stringResource(R.string.set_access), accessValue) { host.open(Route(Page.ACCESS)) }
+        val updater = (LocalContext.current.applicationContext as SliverApp).updater
+        val updateState by updater.state.collectAsStateWithLifecycle()
+        val updatesValue = updateState.available?.takeIf { config.updates.mode != UpdateMode.OFF }
+            ?.let { stringResource(R.string.upd_available, it.versionName) }
+            ?: stringResource(
+                when (config.updates.mode) {
+                    UpdateMode.OFF -> R.string.upd_mode_off
+                    UpdateMode.NOTIFY -> R.string.upd_mode_notify
+                    UpdateMode.AUTO -> R.string.upd_mode_auto
+                },
+            )
+        NavRow(stringResource(R.string.upd_title), updatesValue) { host.open(Route(Page.UPDATES)) }
         NavRow(stringResource(R.string.about), stringResource(R.string.about_version, version)) {
             host.open(Route(Page.ABOUT))
         }

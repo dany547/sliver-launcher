@@ -8,8 +8,10 @@ import app.sliver.launcher.data.AppSource
 import app.sliver.launcher.data.AutomaticPlaceLocator
 import app.sliver.launcher.data.ConfigStore
 import app.sliver.launcher.data.DeviceStats
+import app.sliver.launcher.data.GitHubUpdater
 import app.sliver.launcher.data.LaunchHistory
 import app.sliver.launcher.data.PlaceLocator
+import app.sliver.launcher.data.Updater
 import app.sliver.launcher.data.WallpaperChanger
 import app.sliver.launcher.data.WeatherRepository
 import java.io.File
@@ -72,11 +74,23 @@ class SliverApp : Application() {
         get() = wallpaperReplacement ?: defaultWallpaper
         set(value) { wallpaperReplacement = value }
 
+    private val defaultUpdater by lazy { GitHubUpdater(this) }
+    @Volatile private var updaterReplacement: Updater? = null
+    var updater: Updater
+        get() = updaterReplacement ?: defaultUpdater
+        set(value) { updaterReplacement = value }
+
     override fun onCreate() {
         super.onCreate()
         scope.launch {
             configStore.config.collect { config ->
-                if (config != null) wallpaperChanger.onConfigChanged(config)
+                if (config != null) {
+                    wallpaperChanger.onConfigChanged(config)
+                    try {
+                        updater.onConfigChanged(config)
+                    } catch (_: Exception) {
+                    }
+                }
             }
         }
     }

@@ -121,10 +121,10 @@ class WallpaperConfigCodecTest {
 
     @Test fun migrationV1ToV2OnlyRewritesExactOpenverseOnlySelection() {
         val migrated = ConfigCodec.decode("""{"schemaVersion":1,"wallpaper":{"sources":["OPENVERSE"]}}""")!!
-        assertEquals(2, migrated.schemaVersion)
+        assertEquals(3, migrated.schemaVersion)
         assertEquals(setOf(WallpaperSource.COMMONS, WallpaperSource.OPENVERSE), migrated.wallpaper.sources)
         val implicitV1 = ConfigCodec.decode("""{"wallpaper":{"sources":["OPENVERSE"]}}""")!!
-        assertEquals(2, implicitV1.schemaVersion)
+        assertEquals(3, implicitV1.schemaVersion)
         assertEquals(setOf(WallpaperSource.COMMONS, WallpaperSource.OPENVERSE), implicitV1.wallpaper.sources)
         // Every other explicit selection is unchanged.
         val others = listOf(
@@ -135,7 +135,7 @@ class WallpaperConfigCodecTest {
         for ((saved, expected) in others) {
             val json = saved.split(',').joinToString(",") { "\"$it\"" }
             val decoded = ConfigCodec.decode("""{"schemaVersion":1,"wallpaper":{"sources":[$json]}}""")!!
-            assertEquals(saved, 2, decoded.schemaVersion)
+            assertEquals(saved, 3, decoded.schemaVersion)
             assertEquals(saved, expected, decoded.wallpaper.sources)
         }
         // Missing sources (or wallpaper) in v1 takes the new default; empty also normalizes to it.

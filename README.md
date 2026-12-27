@@ -6,7 +6,8 @@ Sliver (`app.sliver.launcher`) is a minimal open source home launcher for Androi
 
 ## Features
 
-- **Home screen**: clock, date, alignment, pinned favorites, optional weather (manual city search or opt-in automatic location, with a saved locations list you can rearrange; tap the weather line for the 5-day forecast), and optional device stats (battery, free RAM, free storage, uptime).
+- **Home screen**: clock, date (tap the date for the calendar), alignment, pinned favorites, optional weather (manual city search or opt-in automatic location, with a saved locations list you can rearrange; tap the weather line for the 5-day forecast), and optional device stats (battery, free RAM, free storage, uptime).
+- **Updates** (optional, off by default): checks GitHub releases for a newer Sliver and, in Automatic mode, downloads and installs it; a small line on the home screen tells you when an update is available. Every downloaded APK is checked by SHA-256 and by its signing certificate before installing.
 - **App list**: list or grid layout, four presets (Text, Circles, Squares, Terminal), letter icons (one or two letters, custom glyph, shape, border, fill), alphabetical or recent-install sort, letter index, recent or new top row, automatic folders, and work profile apps.
 - **Search**: diacritic-insensitive search with optional auto-keyboard, auto-open on a single result, or auto-open on a clear best match after 3, 4, or 5 characters.
 - **Typography and theme**: bundled Inter variable font plus system, monospace, and serif; per-surface size, weight, and spacing; light, dark, or system theme; wallpaper dimming; and Material You colors on Android 12+.
@@ -32,6 +33,7 @@ Sliver collects no analytics, telemetry, or crash reports, shows no ads, and dis
 All network traffic is opt-in, HTTPS-only, and limited to fixed host allowlists with no user identifiers or cookies:
 
 - **Weather** (only after choosing a city or turning on automatic location): `geocoding-api.open-meteo.com`, `api.open-meteo.com`
+- **Updates** (off by default; requests happen when turned on in Settings or when you tap Check now): `api.github.com`, `github.com`, and `release-assets.githubusercontent.com` for the APK itself. No identifiers are sent.
 - **Daily wallpaper** (off by default, Wi-Fi only by default, online sources only):
   - APIs: `commons.wikimedia.org`, `api.openverse.org`, `collectionapi.metmuseum.org`
   - Images: `upload.wikimedia.org`, `thumb.wikimedia.org`, `cdn.stocksnap.io`, `images.rawpixel.com`, `live.staticflickr.com`, `images.metmuseum.org`
@@ -46,6 +48,8 @@ When a secret word is set, drawer search asks the keyboard not to learn or sugge
 - `ACCESS_NETWORK_STATE`: checks connectivity and unmetered Wi-Fi for daily wallpaper.
 - `EXPAND_STATUS_BAR`: opens the notification shade from a gesture.
 - `REQUEST_DELETE_PACKAGES`: asks Android to show its uninstall dialog from the app menu.
+- `REQUEST_INSTALL_PACKAGES`: lets you allow Sliver to install updates yourself in Android settings, and lets Android confirm an update install.
+- `UPDATE_PACKAGES_WITHOUT_USER_ACTION`: on Android 12 and newer, lets a downloaded update install silently while the device is idle in Automatic mode, after its SHA-256 checksum and signing certificate have been verified.
 - `USE_BIOMETRIC`, `USE_FINGERPRINT`: merged in by `androidx.biometric`, used only for the optional unlock of hidden apps.
 - `ACCESS_COARSE_LOCATION`: optional, requested only when automatic location is turned on, read only while Sliver's home screen or settings are visible, and rounded to about 1 km before being sent to Open-Meteo.
 - Optional Accessibility and Notification access: screen lock, notification shade fallback, and notification dots.

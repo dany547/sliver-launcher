@@ -20,6 +20,7 @@ import kotlinx.serialization.Serializable
     @Serializable @SerialName("lock") data object LockScreen : Action
     @Serializable @SerialName("settings") data object OpenSettings : Action
     @Serializable @SerialName("clock_app") data object OpenClockApp : Action
+    @Serializable @SerialName("calendar_app") data object OpenCalendar : Action
     @Serializable @SerialName("flashlight") data object ToggleFlashlight : Action
     @Serializable @SerialName("app") data class LaunchApp(val key: AppKey) : Action
 }
@@ -31,6 +32,7 @@ val DefaultBindings: List<Binding> = listOf(
     Binding(Trigger(Zone.HOME, Gesture.DOUBLE_TAP), Action.LockScreen),
     Binding(Trigger(Zone.HOME, Gesture.LONG_PRESS), Action.OpenSettings),
     Binding(Trigger(Zone.CLOCK, Gesture.TAP), Action.OpenClockApp),
+    Binding(Trigger(Zone.DATE, Gesture.TAP), Action.OpenCalendar),
     Binding(Trigger(Zone.CLOCK, Gesture.LONG_PRESS), Action.OpenHiddenDrawer),
 )
 

@@ -3,6 +3,7 @@
     <string name="drawer_title">Apps</string>
     <string name="open_drawer">Open apps</string>
     <string name="open_clock">Open clock app</string>
+    <string name="open_calendar">Open calendar</string>
     <string name="lock_action">Lock screen</string>
     <string name="default_launcher_title">Default launcher</string>
     <string name="lock_service_off">The screen lock service is off.</string>

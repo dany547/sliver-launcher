@@ -21,6 +21,7 @@ fun actionLabel(action: Action, apps: List<AppEntry>?, config: LauncherConfig): 
     Action.LockScreen -> stringResource(R.string.lock_action)
     Action.OpenSettings -> stringResource(R.string.action_settings)
     Action.OpenClockApp -> stringResource(R.string.open_clock)
+    Action.OpenCalendar -> stringResource(R.string.open_calendar)
     Action.ToggleFlashlight -> stringResource(R.string.action_flashlight)
     is Action.LaunchApp -> {
         // Same result as scanning visibleApps(DRAWER) without sorting: hidden apps are never named,

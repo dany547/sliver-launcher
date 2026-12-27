@@ -12,6 +12,10 @@
 
     <!-- Lets the app menu ask Android to show its own uninstall confirmation. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Lets Android install a verified Sliver update with the user's permission. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Lets Android apply an automatic self-update without opening a confirmation when eligible. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <queries>
         <intent>
@@ -54,5 +58,8 @@
 
         <service android:name=".system.WallpaperJob" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service android:name=".system.UpdateJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".system.UpdateInstallResult" android:exported="false" />
     </application>
 </manifest>

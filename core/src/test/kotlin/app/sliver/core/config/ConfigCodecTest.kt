@@ -2,9 +2,11 @@ package app.sliver.core.config
 
 import app.sliver.core.gesture.Action
 import app.sliver.core.gesture.Binding
+import app.sliver.core.gesture.DefaultBindings
 import app.sliver.core.gesture.Gesture
 import app.sliver.core.gesture.Trigger
 import app.sliver.core.gesture.Zone
+import app.sliver.core.gesture.actionFor
 import app.sliver.core.model.AppKey
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -54,10 +56,11 @@ class ConfigCodecTest {
             setOf(
                 "schemaVersion", "style", "clock", "drawer", "hidden", "favorites", "overrides", "bindings",
                 "onboarded", "weather", "topRow", "folders", "notificationDots", "stats", "wallpaper",
+                "updates",
             ),
             root.keys,
         )
-        assertEquals("2", root["schemaVersion"]!!.jsonPrimitive.content)
+        assertEquals("3", root["schemaVersion"]!!.jsonPrimitive.content)
         assertEquals(
             setOf("theme", "dynamicColor", "wallpaperDim", "icon", "label", "list"),
             root["style"]!!.jsonObject.keys,
@@ -104,6 +107,8 @@ class ConfigCodecTest {
         )
         assertEquals("false", root["wallpaper"]!!.jsonObject["enabled"]!!.jsonPrimitive.content)
         assertEquals("MINIMAL", root["wallpaper"]!!.jsonObject["style"]!!.jsonPrimitive.content)
+        assertEquals(setOf("mode"), root["updates"]!!.jsonObject.keys)
+        assertEquals("OFF", root["updates"]!!.jsonObject["mode"]!!.jsonPrimitive.content)
         assertEquals(LauncherConfig(), ConfigCodec.decode(encoded))
     }
 
@@ -134,11 +139,12 @@ class ConfigCodecTest {
     }
 
     @Test fun decodeRejectsNewerSchemaVersion() {
-        assertNull(ConfigCodec.decode("""{"schemaVersion":3}"""))
+        assertNull(ConfigCodec.decode("""{"schemaVersion":4}"""))
         assertNull(ConfigCodec.decode("""{"schemaVersion":99,"style":{"theme":"DARK"}}"""))
-        assertEquals(2, ConfigCodec.decode("""{"schemaVersion":2}""")?.schemaVersion)
-        assertEquals(2, ConfigCodec.decode("""{"schemaVersion":1}""")?.schemaVersion)
-        assertEquals(2, ConfigCodec.decode("{}")?.schemaVersion)
+        assertEquals(3, ConfigCodec.decode("""{"schemaVersion":3}""")?.schemaVersion)
+        assertEquals(3, ConfigCodec.decode("""{"schemaVersion":2}""")?.schemaVersion)
+        assertEquals(3, ConfigCodec.decode("""{"schemaVersion":1}""")?.schemaVersion)
+        assertEquals(3, ConfigCodec.decode("{}")?.schemaVersion)
     }
 
     @Test fun decodeMissingKeysTakeDefaultsAndUnknownKeysAreIgnored() {
@@ -204,7 +210,7 @@ class ConfigCodecTest {
         val config = ConfigCodec.decode(json)!!
         assertTrue(config.style.dynamicColor)
         assertEquals(
-            listOf(Action.OpenDrawer, Action.LaunchApp(AppKey("p", "c", 1)), Action.LockScreen),
+            listOf(Action.OpenDrawer, Action.LaunchApp(AppKey("p", "c", 1)), Action.LockScreen, Action.OpenCalendar),
             config.bindings.map { it.action },
         )
     }
@@ -235,9 +241,9 @@ class ConfigCodecTest {
         assertEquals(listOf(k1, k2), config.favorites)
         assertEquals(listOf(k1, k2), config.overrides.map { it.key })
         assertEquals("first", config.overrides.first().label)
-        assertEquals(2, config.bindings.size)
+        assertEquals(3, config.bindings.size)
         assertEquals(Trigger(Zone.HOME, Gesture.SWIPE_UP), config.bindings.first().trigger)
-        assertEquals(listOf(Action.LockScreen, Action.OpenSearch), config.bindings.map { it.action })
+        assertEquals(listOf(Action.LockScreen, Action.OpenSearch, Action.OpenCalendar), config.bindings.map { it.action })
     }
 
     @Test fun decodeAppliesUpperLimitsAndTrimsSecretWord() {
@@ -361,7 +367,7 @@ class ConfigCodecTest {
         val fav1 = AppKey("fav.one", "One", 0)
         val fav2 = AppKey("fav.two", "Two", 10)
         val config = LauncherConfig(
-            schemaVersion = 2, // the only supported version, so it cannot be non-default
+            schemaVersion = 3, // the only supported version, so it cannot be non-default
             style = StyleSpec(
                 theme = ThemeMode.DARK,
                 dynamicColor = true,
@@ -446,7 +452,7 @@ class ConfigCodecTest {
             ),
         )
         val encoded = ConfigCodec.encode(config)
-        assertTrue(encoded.contains("\"schemaVersion\":2"))
+        assertTrue(encoded.contains("\"schemaVersion\":3"))
         assertEquals(config, ConfigCodec.decode(encoded))
     }
 
@@ -460,7 +466,7 @@ class ConfigCodecTest {
             }
         """.trimIndent()
         val config = ConfigCodec.decode(old)!!
-        assertEquals(2, config.schemaVersion)
+        assertEquals(3, config.schemaVersion)
         val defaults = LauncherConfig()
         assertEquals(ThemeMode.DARK, config.style.theme)
         assertTrue(config.style.dynamicColor)
@@ -753,7 +759,7 @@ class ConfigCodecTest {
                 }
             """.trimIndent(),
         )!!
-        assertEquals(2, upgraded.schemaVersion)
+        assertEquals(3, upgraded.schemaVersion)
         assertEquals(place, upgraded.weather.place)
         assertEquals(listOf(place), upgraded.weather.places)
         assertFalse(upgraded.weather.auto)
@@ -789,5 +795,93 @@ class ConfigCodecTest {
             ),
         ).normalized()
         assertEquals(places.take(ConfigLimits.WEATHER_PLACES_MAX), config.weather.places)
+    }
+
+    @Test fun decodeSanitizesUpdatesObjectAndMode() {
+        val auto = ConfigCodec.decode("""{"updates":{"mode":"AUTO"}}""")!!
+        assertEquals(UpdateMode.AUTO, auto.updates.mode)
+        for (mode in UpdateMode.entries) {
+            val config = LauncherConfig(updates = UpdateConfig(mode))
+            assertEquals(config, ConfigCodec.decode(ConfigCodec.encode(config)))
+        }
+        for (bad in listOf("""{"mode":"SOMETIMES"}""", """{"mode":5}""", """{"mode":null}""", """{"mode":true}""")) {
+            val config = ConfigCodec.decode("""{"style":{"dynamicColor":true},"updates":$bad}""")!!
+            assertTrue(bad, config.style.dynamicColor)
+            assertEquals(bad, UpdateMode.OFF, config.updates.mode)
+        }
+        for (bad in listOf("[]", "\"AUTO\"", "7", "null")) {
+            val config = ConfigCodec.decode("""{"style":{"dynamicColor":true},"updates":$bad}""")!!
+            assertTrue(bad, config.style.dynamicColor)
+            assertEquals(bad, UpdateConfig(), config.updates)
+        }
+    }
+
+    @Test fun migrationV2ToV3AddsCalendarOnlyWhenDateAndHomeTapAreUnset() {
+        val added = ConfigCodec.decode(
+            """{"schemaVersion":2,"style":{"dynamicColor":true},"bindings":[{"trigger":{"zone":"HOME","gesture":"SWIPE_UP"},"action":{"type":"drawer"}}]}""",
+        )!!
+        assertEquals(3, added.schemaVersion)
+        assertTrue(added.style.dynamicColor)
+        assertEquals(2, added.bindings.size)
+        assertEquals(Action.OpenCalendar, actionFor(added.bindings, Trigger(Zone.DATE, Gesture.TAP)))
+        assertEquals(Action.OpenDrawer, actionFor(added.bindings, Trigger(Zone.HOME, Gesture.SWIPE_UP)))
+
+        val homeTap = ConfigCodec.decode(
+            """{"schemaVersion":2,"bindings":[{"trigger":{"zone":"HOME","gesture":"TAP"},"action":{"type":"drawer"}}]}""",
+        )!!
+        assertEquals(1, homeTap.bindings.size)
+        assertEquals(Action.OpenDrawer, actionFor(homeTap.bindings, Trigger(Zone.DATE, Gesture.TAP)))
+
+        val explicitNone = ConfigCodec.decode(
+            """{"schemaVersion":2,"bindings":[{"trigger":{"zone":"DATE","gesture":"TAP"},"action":{"type":"none"}}]}""",
+        )!!
+        assertEquals(1, explicitNone.bindings.size)
+        assertEquals(Action.None, actionFor(explicitNone.bindings, Trigger(Zone.DATE, Gesture.TAP)))
+
+        val custom = ConfigCodec.decode(
+            """{"schemaVersion":2,"bindings":[{"trigger":{"zone":"DATE","gesture":"TAP"},"action":{"type":"settings"}}]}""",
+        )!!
+        assertEquals(1, custom.bindings.size)
+        assertEquals(Action.OpenSettings, actionFor(custom.bindings, Trigger(Zone.DATE, Gesture.TAP)))
+
+        val missingBindings = ConfigCodec.decode("""{"schemaVersion":2}""")!!
+        assertEquals(DefaultBindings, missingBindings.bindings)
+        assertEquals(Action.OpenCalendar, actionFor(missingBindings.bindings, Trigger(Zone.DATE, Gesture.TAP)))
+
+        val current = ConfigCodec.decode(
+            """{"schemaVersion":3,"bindings":[{"trigger":{"zone":"HOME","gesture":"SWIPE_UP"},"action":{"type":"drawer"}}]}""",
+        )!!
+        assertEquals(1, current.bindings.size)
+    }
+
+    @Test fun migrationV2ToV3KeepsConfigWhenBindingsAreMalformed() {
+        val json = """
+            {
+              "schemaVersion": 2,
+              "style": {"dynamicColor": true},
+              "bindings": [
+                "broken",
+                null,
+                {"trigger":{"zone":"MOON","gesture":"TAP"},"action":{"type":"lock"}},
+                {"trigger":{"zone":"HOME","gesture":"SWIPE_UP"},"action":{"type":"teleport"}},
+                {"trigger":{"zone":"HOME","gesture":"SWIPE_UP"},"action":{"type":"drawer"}}
+              ]
+            }
+        """.trimIndent()
+        val config = ConfigCodec.decode(json)!!
+        assertTrue(config.style.dynamicColor)
+        assertEquals(listOf(Action.OpenDrawer, Action.OpenCalendar), config.bindings.map { it.action })
+    }
+
+    @Test fun migrationV1ToV3ChainsWallpaperAndCalendarBindings() {
+        val withBindings = ConfigCodec.decode(
+            """{"schemaVersion":1,"wallpaper":{"sources":["OPENVERSE"]},"bindings":[{"trigger":{"zone":"HOME","gesture":"SWIPE_UP"},"action":{"type":"drawer"}}]}""",
+        )!!
+        assertEquals(3, withBindings.schemaVersion)
+        assertEquals(setOf(WallpaperSource.COMMONS, WallpaperSource.OPENVERSE), withBindings.wallpaper.sources)
+        assertEquals(listOf(Action.OpenDrawer, Action.OpenCalendar), withBindings.bindings.map { it.action })
+        val withoutBindings = ConfigCodec.decode("""{"schemaVersion":1}""")!!
+        assertEquals(3, withoutBindings.schemaVersion)
+        assertEquals(DefaultBindings, withoutBindings.bindings)
     }
 }

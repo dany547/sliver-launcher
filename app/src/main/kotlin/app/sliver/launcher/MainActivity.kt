@@ -157,6 +157,11 @@ class MainActivity : FragmentActivity(), AppActions, SettingsHost {
         BackHandler(onBack = ::back)
         // Nothing is drawn over the wallpaper until the stored style is known.
         val config = loaded ?: return
+        val updater = app.updater
+        val updateState by updater.state.collectAsStateWithLifecycle()
+        val confirmation = updateState.confirmation
+        val authPending = model.pending != null
+        LaunchedEffect(confirmation, authPending, started) { maybeStartConfirmation() }
         val darkText = rememberBrightWallpaper() && !config.style.isDark()
         val screen = model.screen
         val epoch = model.epoch
@@ -203,6 +208,7 @@ class MainActivity : FragmentActivity(), AppActions, SettingsHost {
                         Screen.HOME -> HomeScreen(
                             apps, config, darkText, this, ::perform,
                             onOpenForecast = { model.screen = Screen.FORECAST },
+                            onOpenUpdates = ::openUpdates,
                         )
                         Screen.FORECAST -> ForecastScreen(config) { model.home() }
                         Screen.DRAWER, Screen.HIDDEN -> key(screen) {
@@ -460,6 +466,29 @@ class MainActivity : FragmentActivity(), AppActions, SettingsHost {
         model.screen = Screen.SETTINGS
     }
 
+    private fun openUpdates() {
+        cancelAuthentication()
+        model.unlocked = false
+        model.routes = listOf(Route(Page.MAIN), Route(Page.UPDATES))
+        model.screen = Screen.SETTINGS
+    }
+
+    private fun maybeStartConfirmation() {
+        if (model.pending != null || !started ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        ) return
+        val updater = (application as SliverApp).updater
+        val intent = updater.state.value.confirmation ?: return
+        try {
+            updater.confirmationShown()
+        } catch (_: Exception) {
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
     /** Goes to [destination], through authentication when the user asked for it. */
     private fun request(destination: Destination, route: Route? = null) {
         if (destination == Destination.UNLOCK && model.screen != Screen.SETTINGS) return
@@ -517,6 +546,7 @@ class MainActivity : FragmentActivity(), AppActions, SettingsHost {
             HiddenAuth.Result.Cancelled -> Unit
             HiddenAuth.Result.Failed -> toast(R.string.auth_failed)
         }
+        maybeStartConfirmation()
     }
 
     // SettingsHost
@@ -585,6 +615,18 @@ class MainActivity : FragmentActivity(), AppActions, SettingsHost {
     override fun openOwnAppInfo() = open(
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
     )
+
+    override fun openUnknownAppSources() {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.fromParts("package", packageName, null),
+        )
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            openOwnAppInfo()
+        }
+    }
 
     override fun openNotificationAccess() = openSystemSettings { launchNotificationAccessSettings() }
 

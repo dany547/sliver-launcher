@@ -637,7 +637,7 @@ class WallpaperEngineTest {
 
     @Test fun migratedDefaultUsesCommonsEndToEndWhileOpenverseIsBlocked() {
         val config = ConfigCodec.decode("""{"schemaVersion":1,"wallpaper":{"enabled":true,"sources":["OPENVERSE"],"tone":"ANY"}}""")!!
-        assertEquals(2, config.schemaVersion)
+        assertEquals(3, config.schemaVersion)
         assertEquals(setOf(WallpaperSource.COMMONS, WallpaperSource.OPENVERSE), config.wallpaper.sources)
         val dir = temp.newFolder()
         val oddDay = baseTime + dayMs  // Openverse is first in rotation, but must be skipped.

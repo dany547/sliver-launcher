@@ -14,6 +14,7 @@ import kotlinx.serialization.Serializable
 @Serializable enum class TemperatureUnit { CELSIUS, FAHRENHEIT }
 @Serializable enum class TopRowMode { OFF, RECENT, NEW }
 @Serializable enum class StatKind { BATTERY, MEMORY, STORAGE, UPTIME }
+@Serializable enum class UpdateMode { OFF, NOTIFY, AUTO }
 
 @Serializable data class TextSpec(val font: FontChoice = FontChoice.INTER, val sizeSp: Float,
     val weight: Int, val letterSpacingEm: Float = 0f)
@@ -59,7 +60,8 @@ enum class WallpaperTarget { HOME, LOCK, BOTH }
     val style: WallpaperStyle = WallpaperStyle.MINIMAL, val query: String = "",
     val tone: WallpaperTone = WallpaperTone.AUTO, val target: WallpaperTarget = WallpaperTarget.HOME,
     val wifiOnly: Boolean = true, val folder: String? = null)
-@Serializable data class LauncherConfig(val schemaVersion: Int = 2,
+@Serializable data class UpdateConfig(val mode: UpdateMode = UpdateMode.OFF)
+@Serializable data class LauncherConfig(val schemaVersion: Int = 3,
     val style: StyleSpec = StyleSpec(), val clock: ClockConfig = ClockConfig(),
     val drawer: DrawerConfig = DrawerConfig(), val hidden: HiddenConfig = HiddenConfig(),
     val favorites: List<AppKey> = emptyList(),
@@ -68,4 +70,4 @@ enum class WallpaperTarget { HOME, LOCK, BOTH }
     val onboarded: Boolean = false, val weather: WeatherConfig = WeatherConfig(),
     val topRow: TopRowConfig = TopRowConfig(), val folders: Boolean = false,
     val notificationDots: Boolean = false, val stats: List<StatKind> = emptyList(),
-    val wallpaper: WallpaperConfig = WallpaperConfig())
+    val wallpaper: WallpaperConfig = WallpaperConfig(), val updates: UpdateConfig = UpdateConfig())

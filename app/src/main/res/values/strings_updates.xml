@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="upd_title">Updates</string>
+    <string name="upd_available">%1$s available</string>
+    <string name="upd_mode_off">Off</string>
+    <string name="upd_mode_notify">Notify</string>
+    <string name="upd_mode_auto">Automatic</string>
+    <string name="upd_mode_off_note">Sliver checks for updates only when you tap Check now.</string>
+    <string name="upd_mode_notify_note">Sliver checks once a day and tells you when a new version is available.</string>
+    <string name="upd_mode_auto_note">Sliver downloads updates on unmetered Wi-Fi and installs them while your device is idle.</string>
+    <string name="upd_mode_auto_old_note">On this Android version, Automatic behaves like Notify. Android asks you to confirm each install.</string>
+    <string name="upd_installed">Installed version</string>
+    <string name="upd_check_now">Check now</string>
+    <string name="upd_checking">Checking…</string>
+    <string name="upd_up_to_date_checked">Up to date · last checked %1$s</string>
+    <string name="upd_not_checked">Not checked yet</string>
+    <string name="upd_err_no_network">No connection. Try again.</string>
+    <string name="upd_err_limit">GitHub limit reached. Try again later.</string>
+    <string name="upd_err_bad_release">The latest release is not usable.</string>
+    <string name="upd_err_verify">The download did not pass verification.</string>
+    <string name="upd_err_not_allowed">Installing updates is not allowed.</string>
+    <string name="upd_err_install">Installation failed.</string>
+    <string name="upd_err_failed">Something went wrong.</string>
+    <string name="upd_install">Install %1$s</string>
+    <string name="upd_installing">Installing…</string>
+    <string name="upd_downloading">Downloading · %1$d%% · %2$s</string>
+    <string name="upd_allow_install">Allow Sliver to install updates</string>
+    <string name="upd_allow_install_summary">Needed to install updates</string>
+    <string name="upd_github">View on GitHub</string>
+    <string name="upd_home">Update %1$s</string>
+    <string name="upd_open">Open Updates</string>
+</resources>

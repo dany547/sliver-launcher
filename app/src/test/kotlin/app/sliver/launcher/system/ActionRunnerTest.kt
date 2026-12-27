@@ -52,6 +52,36 @@ class ActionRunnerTest {
         }
     }
 
+    @Test fun opensCalendarAtTheCurrentTime() {
+        val context = TestContext(app)
+        ActionRunner(context).use { runner ->
+            assertEquals(Result.Done, runner.run(Action.OpenCalendar))
+            val intent = context.started!!
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertTrue(intent.data.toString().startsWith("content://com.android.calendar/time/"))
+            assertTrue(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        }
+    }
+
+    @Test fun fallsBackToTheCalendarAppWhenOpeningTheEventFails() {
+        for (security in listOf(false, true)) {
+            val context = TestContext(app).apply {
+                rejectPrimary = true
+                rejectPrimarySecurity = security
+            }
+            ActionRunner(context).use { runner ->
+                assertEquals(Result.Done, runner.run(Action.OpenCalendar))
+                assertEquals(2, context.intents.size)
+                assertEquals(Intent.ACTION_VIEW, context.intents[0].action)
+                val fallback = context.started!!
+                assertEquals(Intent.ACTION_MAIN, fallback.action)
+                assertEquals(Intent.ACTION_MAIN, fallback.selector?.action)
+                assertTrue(fallback.selector?.categories?.contains(Intent.CATEGORY_APP_CALENDAR) == true)
+                assertTrue(fallback.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            }
+        }
+    }
+
     @Test fun notificationsTryTheStatusBarAndHandleUnavailableOrDeniedFallback() {
         val context = TestContext(app)
         ActionRunner(context).use { runner ->
@@ -127,6 +157,9 @@ class ActionRunnerTest {
         assertTrue(Manifest.permission.INTERNET in permissions)
         assertTrue(Manifest.permission.SET_WALLPAPER in permissions)
         assertTrue(Manifest.permission.ACCESS_NETWORK_STATE in permissions)
+        assertEquals(setOf(Manifest.permission.REQUEST_INSTALL_PACKAGES,
+            Manifest.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION),
+            permissions.filter { "INSTALL" in it || it.startsWith("android.permission.UPDATE_PACKAGES") }.toSet())
         assertFalse(Manifest.permission.RECEIVE_BOOT_COMPLETED in permissions)
         assertFalse(Manifest.permission.CAMERA in permissions)
         assertFalse(Manifest.permission.ACCESS_FINE_LOCATION in permissions)
@@ -146,7 +179,10 @@ class ActionRunnerTest {
 
     private class TestContext(base: Context) : ContextWrapper(base) {
         var started: Intent? = null
+        val intents = mutableListOf<Intent>()
         var rejectActivities = false
+        var rejectPrimary = false
+        var rejectPrimarySecurity = false
         var statusBar: FakeStatusBar? = null
         var camera: CameraManager? = null
         var cameraLookups = 0
@@ -163,6 +199,11 @@ class ActionRunnerTest {
 
         override fun startActivity(intent: Intent) {
             if (rejectActivities) throw ActivityNotFoundException()
+            if (rejectPrimary && intents.isEmpty()) {
+                intents += intent
+                if (rejectPrimarySecurity) throw SecurityException() else throw ActivityNotFoundException()
+            }
+            intents += intent
             started = intent
         }
     }

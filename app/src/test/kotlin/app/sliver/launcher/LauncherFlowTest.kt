@@ -3,6 +3,7 @@ package app.sliver.launcher
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.text.format.DateFormat
 import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.TouchInjectionScope
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.ViewModelProvider
 import app.sliver.core.config.ClockConfig
@@ -43,6 +45,9 @@ import app.sliver.launcher.ui.Route
 import app.sliver.launcher.ui.Screen
 import app.sliver.launcher.ui.common.takeLetters
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +57,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -660,6 +666,92 @@ class LauncherFlowTest {
         }
     }
 
+    private fun horizontalSwipeHomeConfig() = LauncherConfig(
+        favorites = listOf(key("Drift Notes")),
+        bindings = listOf(
+            Binding(Trigger(Zone.HOME, Gesture.SWIPE_LEFT), Action.OpenSettings),
+            Binding(Trigger(Zone.HOME, Gesture.SWIPE_RIGHT), Action.OpenDrawer),
+        ),
+    )
+
+    @Test fun homeZonePageShowsHorizontalSwipesWithoutOpeningAdvanced() {
+        startHome().use {
+            compose.awaitTag("home")
+            openDrawer()
+            node("Settings").performClick()
+            compose.awaitText("Gestures")
+            node("Gestures").performClick()
+            compose.awaitText("App list")
+            node("Home screen").performClick()
+            compose.awaitText("Swipe left")
+            node("Swipe left").assertIsDisplayed()
+            node("Swipe right").assertIsDisplayed()
+            node("Advanced").assertIsDisplayed()
+            node("Swipe left").performClick()
+            compose.awaitText("Flashlight")
+            node("Flashlight").performClick()
+            compose.waitUntil(10_000) {
+                actionFor(
+                    sliver().configStore.config.value!!.bindings,
+                    Trigger(Zone.HOME, Gesture.SWIPE_LEFT),
+                ) == Action.ToggleFlashlight
+            }
+        }
+    }
+
+    @Test fun swipeLeftOnEmptyHomeSpaceOpensSettings() {
+        startHome(horizontalSwipeHomeConfig()).use {
+            compose.awaitTag("home")
+            compose.onNodeWithTag("home").performTouchInput {
+                swipeLeft(startX = right - 10f, endX = right - 500f)
+            }
+            compose.awaitText("Style")
+        }
+    }
+
+    @Test fun swipeRightOnEmptyHomeSpaceOpensTheDrawer() {
+        startHome(horizontalSwipeHomeConfig()).use {
+            compose.awaitTag("home")
+            compose.onNodeWithTag("home").performTouchInput {
+                swipeRight(startX = left + 10f, endX = left + 500f)
+            }
+            compose.awaitTag("drawer")
+        }
+    }
+
+    @Test fun swipeLeftStartingOnAFavouriteOpensSettings() {
+        startHome(horizontalSwipeHomeConfig()).use {
+            compose.awaitText("Drift Notes")
+            node("Drift Notes").performTouchInput {
+                swipeLeft(startX = right - 10f, endX = right - 500f)
+            }
+            compose.awaitText("Style")
+        }
+    }
+
+    @Test fun swipeRightStartingOnAFavouriteOpensTheDrawer() {
+        startHome(horizontalSwipeHomeConfig()).use {
+            compose.awaitText("Drift Notes")
+            node("Drift Notes").performTouchInput {
+                swipeRight(startX = left + 10f, endX = left + 500f)
+            }
+            compose.awaitTag("drawer")
+        }
+    }
+
+    @Test fun swipeLeftStartingOnTheClockUsesTheHomeBinding() {
+        val config = horizontalSwipeHomeConfig().copy(clock = ClockConfig(use24h = true))
+        startHome(config).use {
+            compose.awaitTag("home")
+            val pattern = DateFormat.getBestDateTimePattern(Locale.getDefault(), "Hm")
+            val clockText = SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
+            compose.onNodeWithText(clockText, useUnmergedTree = true).performTouchInput {
+                swipeLeft(startX = right - 2f, endX = right - 500f)
+            }
+            compose.awaitText("Style")
+        }
+    }
+
     private fun drawerSearchGesture(gesture: Gesture, touch: TouchInjectionScope.() -> Unit) {
         val config = LauncherConfig(
             drawer = DrawerConfig(autoKeyboard = false),
@@ -714,6 +806,26 @@ class LauncherFlowTest {
             val labels = compose.onNodeWithTag("home").fetchSemanticsNode()
                 .config[SemanticsActions.CustomActions].map { it.label }
             assertEquals(listOf("Sliver settings"), labels)
+        }
+    }
+
+    @Test fun tappingTheHomeDateOpensTheCalendar() {
+        val config = LauncherConfig(
+            onboarded = true,
+            bindings = listOf(Binding(Trigger(Zone.DATE, Gesture.TAP), Action.OpenCalendar)),
+        )
+        startHome(config).use {
+            compose.awaitTag("home")
+            val pattern = DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM")
+            val date = SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
+                .replaceFirstChar { it.titlecase(Locale.getDefault()) }
+            compose.onNodeWithText(date, useUnmergedTree = true).performTouchInput { click() }
+            compose.waitForIdle()
+            val started = shadowOf(sliver()).nextStartedActivity
+            assertNotNull("calendar intent not started", started)
+            assertEquals(Intent.ACTION_VIEW, started!!.action)
+            assertTrue(started.data.toString().startsWith("content://com.android.calendar/time/"))
+            assertTrue(started.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
         }
     }
 

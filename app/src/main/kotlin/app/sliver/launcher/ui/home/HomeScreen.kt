@@ -134,6 +134,7 @@ fun HomeScreen(
     actions: AppActions,
     onAction: (Action) -> Unit,
     onOpenForecast: () -> Unit,
+    onOpenUpdates: () -> Unit = {},
 ) {
     val homeInk = rememberHomeInk(darkText)
     val ink = homeInk.ink
@@ -187,6 +188,7 @@ fun HomeScreen(
                 ClockHeader(config, homeInk, textAlign, clockBounds, dateBounds)
             }
             WeatherLine(config, darkText, guard, onOpenForecast)
+            UpdateLine(config, darkText, guard, onOpenUpdates)
             StatsLine(config, darkText)
             Spacer(Modifier.weight(1f))
             val scroll = rememberScrollState()
